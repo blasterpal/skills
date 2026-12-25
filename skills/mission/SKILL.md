@@ -23,11 +23,13 @@ After compaction, interruption or a new day, read the checkpoint at the top of t
 
 ## Round
 
-1. Check what remains against the original outcome. Resolve uncertainty from evidence first. Make routine choices directly. Record material choices as `Ruling: <decision> — <evidence> — <what would change it>`. Ask only for missing authority, intent or facts you cannot recover that affect the result. Record `Needs user:`, notify the user once when possible and keep independent work moving.
+1. Check what remains against the original outcome. Resolve uncertainty from evidence first. Make routine choices directly. Record `Ruling: <who chose what> — <evidence> — <what would change it>`. A coordinator’s hypothesis stays provisional when forwarded. Ask only for missing authority, intent or facts you cannot recover that affect the result. Record `Needs user:`, notify the user once when possible and keep independent work moving.
 2. Start all independent useful work concurrently up to available capacity. Refill slots as dependencies clear. Follow [Delegation](#delegation). Use [Matt Pocock's skills](MATT.md) when their methods help. Skip unnecessary phases.
 3. Run acceptance checks yourself on the integrated result. If a failure repeats or outcomes stall, compare the request with observed effects. Challenge the brief, instructions and test. Try a simpler approach on the same cases without weakening requirements. In AFK use [JUDGE.md](JUDGE.md). Give workers the actual failure. Log attempts across restarts. After two failed retries, continue only if new evidence supports a materially different test. Otherwise park that approach and continue independent work.
 4. Mark only verified work `- [x] <task> — evidence: <check and revision> → <observed result>`. Add newly exposed work needed for the objective. After each material result and before yielding, update the single checkpoint at the top of the ledger with verified state, active assignments, pending decisions, failed attempts and the next concrete action. Keep the audit open until the outcome holds. In OpenCode follow the [ledger format](OPENCODE.md#ledger-format).
 5. Report verified progress and next action. In OpenCode finish or safely stop the batch before yielding for idle continuation. Else continue directly. Check active workers before declaring `BLOCKED: <obstacle and what would unblock it>` only when nothing meaningful can advance. Omit empty blocker lines.
+
+If Mission itself caused a repeatable failure, test a simpler method against the same outcome and an unaffected case. Prefer removing conflicting instructions. Keep improvements local to the run unless the user authorized changing the skill. For permanent changes, verify the shared Git source, commit the tested change separately and record the revision for recovery.
 
 ## Delegation
 

@@ -5,7 +5,7 @@ Give one worker a self-contained task with pointers to the authoritative materia
 - **Task and ID:** the exact ledger task or tracker ticket title/link.
 - **Mission state:** absolute mission directory and ledger path; save assignment-specific files there, outside the implementation worktree.
 - **Done condition:** observable outcome, exact checks, and expected results.
-- **Role and model:** role, requested model and reasoning effort where supported.
+- **Role and model:** requested model, effort and launch method. For Rex, name new tabs by task and preserve existing names unless the user requests a rename.
 - **Workflow:** link any applicable skill and name the relevant step.
 - **Read:** spec, issue, confirmed decisions, relevant Rulings, and repository rules.
 - **Dependencies:** verified prerequisites and base revision. For reviews, pin both versions or supply a frozen diff.
