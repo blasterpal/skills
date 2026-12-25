@@ -576,6 +576,21 @@ test('a repeated idle after reload leaves the completed turn and counters untouc
   assert.equal(f.calls.logs.length, 0);
 });
 
+test('a duplicate idle waits to warn about an unfinished dispatch until the owner is idle', async (t) => {
+  const f = await fixture(t, { autoComplete: false });
+  await f.emit();
+  f.complete(f.calls.prompts[0].body.parts, 'root', { answer: false });
+  f.statuses.root = { type: 'busy' };
+  await f.emit();
+  assert.equal(f.calls.logs.length, 0);
+  delete f.statuses.root;
+  await f.emit();
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(f.calls.logs.length, 1);
+  assert.match(f.calls.logs[0].message, /needs confirmation/);
+});
+
 test('an idle from a completed continuation is drained after the admission response', async (t) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -731,10 +746,41 @@ test('a fresh owner gets recovery guidance and cannot take over by naming the le
   assert.equal(f.calls.prompts.length, 1);
 });
 
+test('recovery of an unbound ledger points to the working initial command in its recorded mode', async (t) => {
+  const f = await fixture(t, { invoke: false, loop: { mode: 'afk' } });
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  await assert.rejects(f.runCommand('root', `--afk --resume-reconciled "${f.ledgerFile}"`), (error) => {
+    assert.ok(error.message.includes(`Run /mission --afk "${f.ledgerFile}"`));
+    assert.doesNotMatch(error.message, /--resume-reconciled/);
+    return true;
+  });
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  f.complete(await f.runCommand('root', `--afk "${f.ledgerFile}"`));
+  await f.emit();
+  assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).session, 'root');
+  assert.equal(f.calls.prompts.length, 1);
+});
+
+test('explicit recovery counts a verified dispatch despite its admission error and enforces the round cap', async (t) => {
+  const f = await fixture(t, { loop: { max_rounds: 1 }, promptError: new Error('response lost') });
+  await f.emit();
+  f.complete(f.calls.prompts[0].body.parts);
+  await f.restart();
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  f.complete(await f.runCommand('root', `--resume-reconciled "${f.ledgerFile}"`));
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(await f.exists(), false);
+  assert.match(JSON.stringify(f.calls.notifications), /mission round cap/);
+});
+
 test('manual recovery in the owner keeps the last turn deduplicated and clears the failed dispatch only after a new explicit turn', async (t) => {
   const loop = { session: 'root', admissionFailed: true, lastTurn: 'msg_user_1',
-    state: { rounds: 1, previous: 0, stalled: 0 }, dispatch: { token: 'uncertain' } };
+    state: { rounds: 1, previous: 0, stalled: 0 },
+    dispatch: { token: 'uncertain', nextState: { rounds: 2, previous: 0, stalled: 0 } } };
   const f = await fixture(t, { loop });
+  f.complete([{ type: 'text', synthetic: true, metadata: { missionDispatch: loop.dispatch.token } }], 'root', { finish: 'tool-calls' });
   await assert.rejects(f.runCommand(), /reconcile its workers/);
   const snapshot = await readFile(f.loopFile, 'utf8');
   const parts = await f.runCommand('root', `--resume-reconciled "${f.ledgerFile}"`);

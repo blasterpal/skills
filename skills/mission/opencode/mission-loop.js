@@ -120,6 +120,13 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
     warnings.add(key);
     await log("warn", message);
   };
+  async function warnRecoveryIfIdle(key, loop, id) {
+    if (warnings.has(key)) return;
+    const status = await client.session.status({});
+    if (!status.error && status.data && (!status.data[id] || status.data[id].type === "idle")) {
+      await warnOnce(key, dispatchRecovery(loop, id));
+    }
+  }
   async function recentMessages(id) {
     const response = await client.session.messages({ path: { id }, query: { limit: 20 } });
     if (response.error) throw response.error;
@@ -162,7 +169,7 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       const dispatch = loop.dispatch;
       if (claim && (!user || !hasMarker(user, "missionCommand", claim.token))) {
         if (loop.session && user && hasMarker(user, "compaction_continue", true)) {
-          await warnOnce(`command:${claim.token}`, dispatchRecovery(loop, id));
+          await warnRecoveryIfIdle(`command:${claim.token}`, loop, id);
         }
         return;
       }
@@ -172,7 +179,7 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
         || resume.admissionFailed !== loop.admissionFailed)) return;
       if (dispatch && !resume && !dispatchCompleted(messages, dispatch.token)) {
         if (dispatch.nextState || (turn && turn !== loop.lastTurn)) {
-          await warnOnce(`dispatch:${file}:${dispatch.token}`, dispatchRecovery(loop, id));
+          await warnRecoveryIfIdle(`dispatch:${file}:${dispatch.token}`, loop, id);
         }
         return;
       }
@@ -268,12 +275,23 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
         if (file) {
           const loop = loopConfig(await readFile(file, "utf8"), path.dirname(file));
           if (loop.session && loop.session !== id) throw new Error(ownerMismatch(loop, id));
+          if (recovery && !loop.session) {
+            const start = loop.mode === "afk" ? "/mission --afk" : "/mission";
+            throw new Error(`This Mission ledger has no owner yet. Run ${start} ${JSON.stringify(loop.ledger)} in the session that should own it.`);
+          }
           if (idleQueues.has(file)) throw new Error("Mission is handling a continuation. Check its owning session before running /mission again.");
           if (recovery || loop.admissionFailed || loop.dispatch) {
-            if (recovery && (!loop.session || Boolean(recovery[1]) !== (loop.mode === "afk")
+            if (recovery && (Boolean(recovery[1]) !== (loop.mode === "afk")
               || ![loop.ledger, JSON.stringify(loop.ledger)].includes(recovery[2]))) throw new Error(dispatchRecovery(loop, id));
             if (!recovery && loop.admissionFailed) throw new Error(dispatchRecovery(loop, id));
-            const confirmed = !recovery && loop.dispatch && dispatchCompleted(await recentMessages(id), loop.dispatch.token);
+            let confirmed;
+            if (loop.dispatch && (!recovery || loop.dispatch.nextState)) {
+              const messages = await recentMessages(id).catch((error) => {
+                if (!recovery) throw error;
+                return [];
+              });
+              confirmed = dispatchCompleted(messages, loop.dispatch.token);
+            }
             if (!recovery && !confirmed) throw new Error(dispatchRecovery(loop, id));
             const status = await client.session.status({});
             if (status.error || !status.data) throw new Error("Could not check the Mission owner's session status.");
