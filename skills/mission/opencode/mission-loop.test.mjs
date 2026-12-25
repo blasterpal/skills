@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdtemp, rm, access, symlink, readlink, realpath } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, rm, access, symlink, readlink, realpath, chmod, stat, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -8,10 +8,10 @@ const sourcePath = new URL('./mission-loop.js', import.meta.url);
 const verifiedAudit = '- [x] Final outcome audit — evidence: replay acceptance cases at abc123 → verified\n';
 let sequence = 0;
 const defaultMessages = [
-  { info: { role: 'user', id: 'user-1', time: { created: 1 }, agent: 'mission', model: { providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' } }, parts: [] },
-  { info: { role: 'assistant', id: 'assistant-1', parentID: 'user-1', time: { created: 2 }, agent: 'mission', providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' }, parts: [] },
+  { info: { role: 'user', id: 'msg_user_1', sessionID: 'root', time: { created: 1 }, agent: 'mission', model: { providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' } }, parts: [] },
+  { info: { role: 'assistant', id: 'msg_assistant_1', sessionID: 'root', parentID: 'msg_user_1', time: { created: 2, completed: 3 }, finish: 'stop', agent: 'mission', providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' }, parts: [] },
 ];
-async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages = defaultMessages, parentID, promptError, throwPromptError, holdPrompt, holdMessages, external = false, legacy = false } = {}) {
+async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages = defaultMessages, parentID, promptError, throwPromptError, holdPrompt, holdMessages, external = false, legacy = false, invoke = !loop.session, autoComplete = true, beforeRename } = {}) {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'mission-loop-test-')));
   const missionDirectory = external ? await realpath(await mkdtemp(path.join(os.tmpdir(), 'mission-home-test-'))) : directory;
   const filename = legacy ? '.loop' : '.mission-state.json';
@@ -26,24 +26,64 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
   let source = await readFile(sourcePath, 'utf8');
   source = source.replaceAll('import.meta.url', JSON.stringify(sourcePath.href));
   source = source.replace('import { spawn } from "node:child_process";', `const spawn = (...args) => { globalThis[${JSON.stringify(key)}].push(args); return { on() {} }; };`);
+  if (beforeRename) {
+    globalThis[key + '-rename'] = beforeRename;
+    source = source.replace('chmod, rename, rm', 'chmod, rename as commitFile, rm');
+    source += `\nasync function rename(from, to) { await globalThis[${JSON.stringify(key + '-rename')}](from, to); return commitFile(from, to); }\n`;
+  }
   let generation = 0;
   const loadPlugin = () => import(`data:text/javascript;base64,${Buffer.from(source + '\n//' + key + '-' + generation++).toString('base64')}`);
   let { MissionLoopPlugin } = await loadPlugin();
-  const calls = { prompts: [], messages: 0, gets: [], logs: [], notifications: globalThis[key] };
+  const calls = { prompts: [], messages: 0, message: [], gets: [], logs: [], notifications: globalThis[key] };
+  const history = new Map([['root', structuredClone(messages)]]);
+  const complete = (parts, sessionID = 'root', { answer = true, finish = 'stop', toolParts = [] } = {}) => {
+    const entries = history.get(sessionID) ?? [];
+    const time = Math.max(100, ...entries.map((entry) => entry.info.time.created)) + 10;
+    const user = { ...defaultMessages[0].info, id: `msg_user_${time}`, sessionID, time: { created: time } };
+    entries.push({ info: user, parts: structuredClone(parts) });
+    if (answer) {
+      const assistant = { ...defaultMessages[1].info, id: `msg_assistant_${time}`, parentID: user.id, sessionID, finish,
+        time: { created: time + 1, completed: time + 2 } };
+      entries.push({ info: assistant, parts: toolParts });
+    }
+    history.set(sessionID, entries);
+    return entries;
+  };
   const client = {
     session: {
       get: async ({ path: params }) => { calls.gets.push(params); return { data: { id: params.id, parentID } }; },
-      messages: async ({ path: params, query }) => { assert.equal(params.id, 'root'); assert.equal(query.limit, 20); calls.messages++; if (holdMessages) await holdMessages; return { data: messages }; },
+      messages: async ({ path: params, query }) => {
+        assert.equal(query.limit, 20);
+        calls.messages++;
+        if (holdMessages) await holdMessages;
+        return { data: structuredClone((history.get(params.id) ?? []).slice(-query.limit)) };
+      },
+      message: async ({ path: params }) => {
+        calls.message.push(params);
+        return { data: structuredClone(history.get(params.id)?.find((entry) => entry.info.id === params.messageID)) };
+      },
       promptAsync: async (params) => {
         calls.prompts.push(params);
         if (holdPrompt) await holdPrompt;
         if (throwPromptError) throw promptError;
+        if (!promptError && autoComplete) complete(params.body.parts, params.path.id);
         return promptError ? { error: promptError } : {};
       },
     },
     app: { log: async (params) => { calls.logs.push(params.body); } },
   };
   let plugin = await MissionLoopPlugin({ client, directory });
+  const runCommand = async (sessionID = 'root', args = ledgerFile) => {
+    const output = { parts: [{ type: 'text', text: 'Read the Mission skill.' }] };
+    await plugin['command.execute.before']({ command: 'mission', sessionID, arguments: args }, output);
+    return output.parts;
+  };
+  if (invoke) {
+    const parts = await runCommand();
+    const user = history.get('root').filter((message) => message.info.role === 'user')
+      .sort((a, b) => b.info.time.created - a.info.time.created)[0];
+    if (user) user.parts = parts;
+  }
   const restart = async () => {
     ({ MissionLoopPlugin } = await loadPlugin());
     plugin = await MissionLoopPlugin({ client, directory });
@@ -53,10 +93,11 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
   const attach = async (otherDirectory) => MissionLoopPlugin({ client, directory: otherDirectory });
   t.after(async () => {
     delete globalThis[key];
+    delete globalThis[key + '-rename'];
     await rm(directory, { recursive: true, force: true });
     if (external) await rm(missionDirectory, { recursive: true, force: true });
   });
-  return { plugin, calls, emit, restart, attach, loopFile, pointerFile, ledgerFile, exists, directory };
+  return { plugin, calls, emit, restart, attach, loopFile, pointerFile, ledgerFile, exists, directory, runCommand, complete, history };
 }
 
 test('external loop resolves its ledger from the mission directory and persists across reloads', async (t) => {
@@ -139,16 +180,17 @@ test('first root idle binds session and preserves the actual model and variant',
 test('continuation uses persisted model even if message selection changes', async (t) => {
   const f = await fixture(t, { loop: { session: 'root', model: { providerID: 'chosen', modelID: 'economy' }, variant: 'balanced' } });
   await f.emit();
-  assert.equal(f.calls.messages, 0);
+  assert.equal(f.calls.messages, 1);
   assert.deepEqual(f.calls.prompts[0].body.model, { providerID: 'chosen', modelID: 'economy' });
   assert.equal(f.calls.prompts[0].body.variant, 'balanced');
 });
 
 test('latest assistant model wins; parent user supplies absent assistant variant', async (t) => {
   const messages = [
-    { info: { role: 'assistant', agent: 'mission', providerID: 'new', modelID: 'cheap', parentID: 'new-user', time: { created: 20 } } },
-    { info: { role: 'assistant', providerID: 'old', modelID: 'expensive', time: { created: 2 } } },
-    { info: { role: 'user', id: 'new-user', model: { variant: 'medium' }, time: { created: 19 } } },
+    { info: { ...defaultMessages[1].info, id: 'msg_new_assistant', providerID: 'new', modelID: 'cheap', variant: undefined,
+      parentID: 'msg_new_user', time: { created: 20, completed: 21 } } },
+    { info: { ...defaultMessages[1].info, providerID: 'old', modelID: 'expensive' } },
+    { info: { ...defaultMessages[0].info, id: 'msg_new_user', model: { variant: 'medium' }, time: { created: 19 } } },
   ];
   const f = await fixture(t, { messages });
   await f.emit();
@@ -175,7 +217,8 @@ test('bound loop ignores other root sessions and unrelated events', async (t) =>
 });
 
 test('missing execution metadata leaves the loop without choosing a default', async (t) => {
-  const f = await fixture(t, { messages: [{ info: { role: 'assistant', agent: 'mission', time: { created: 1 } } }] });
+  const f = await fixture(t, { messages: [defaultMessages[0],
+    { info: { ...defaultMessages[1].info, providerID: undefined, modelID: undefined } }] });
   await f.emit();
   assert.equal(f.calls.prompts.length, 0);
   assert.equal(await f.exists(), true);
@@ -326,7 +369,7 @@ test('timestamps, prose, fenced examples and repeated evidence do not keep a sta
 test('overlapping idle events schedule only one continuation', async (t) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  const f = await fixture(t, { holdPrompt: held });
+  const f = await fixture(t, { holdPrompt: held, autoComplete: false });
   const first = f.emit();
   while (!f.calls.prompts.length) await new Promise((resolve) => setImmediate(resolve));
   await f.emit();
@@ -354,7 +397,7 @@ for (const throwPromptError of [false, true]) {
     assert.equal(f.calls.prompts.length, 1);
     assert.equal(f.calls.logs.length, 1);
     assert.match(f.calls.logs[0].message, /response lost after submission/);
-    assert.match(f.calls.logs[0].message, /before clearing admissionFailed/);
+    assert.match(f.calls.logs[0].message, /remove dispatch and admissionFailed/);
     assert.equal(f.calls.notifications.length, 1);
     assert.match(JSON.stringify(f.calls.notifications), /mission admission failed/);
   });
@@ -362,7 +405,7 @@ for (const throwPromptError of [false, true]) {
 
 
 test('unrelated root cannot claim an unbound loop and logs once', async (t) => {
-  const f = await fixture(t, { messages: [{ info: { role: 'assistant', agent: 'build', providerID: 'other', modelID: 'other', time: { created: 3 } } }, ...defaultMessages] });
+  const f = await fixture(t, { invoke: false });
   const initial = await readFile(f.loopFile, 'utf8');
   await f.emit();
   await f.emit();
@@ -371,11 +414,11 @@ test('unrelated root cannot claim an unbound loop and logs once', async (t) => {
   assert.equal(f.calls.notifications.length, 0);
   assert.equal(f.calls.logs.length, 1);
   assert.equal(f.calls.logs[0].level, 'warn');
-  assert.match(f.calls.logs[0].message, /did not run the mission agent/);
+  assert.match(f.calls.logs[0].message, /requires an explicit \/mission command/);
 });
 
 test('unrelated root cannot remove a completed unbound loop', async (t) => {
-  const f = await fixture(t, { ledger: verifiedAudit, messages: [{ info: { role: 'assistant', agent: 'build', providerID: 'other', modelID: 'other', time: { created: 1 } } }] });
+  const f = await fixture(t, { ledger: verifiedAudit, invoke: false });
   const initial = await readFile(f.loopFile, 'utf8');
   await f.emit();
   assert.equal(await readFile(f.loopFile, 'utf8'), initial);
@@ -384,7 +427,8 @@ test('unrelated root cannot remove a completed unbound loop', async (t) => {
 });
 
 test('bound legacy loop resumes even when the last assistant used build', async (t) => {
-  const f = await fixture(t, { loop: { session: 'root' }, messages: [{ info: { role: 'assistant', agent: 'build', providerID: 'legacy', modelID: 'custom', variant: 'medium', time: { created: 1 } } }] });
+  const f = await fixture(t, { loop: { session: 'root' }, messages: [defaultMessages[0],
+    { info: { ...defaultMessages[1].info, agent: 'build', providerID: 'legacy', modelID: 'custom', variant: 'medium' } }] });
   await f.emit();
   assert.equal(f.calls.prompts.length, 1);
   assert.equal(f.calls.prompts[0].body.agent, 'mission');
@@ -486,7 +530,9 @@ for (const argument of ['help', '--help', '-h']) {
     const f = await fixture(t, { loop: { session: 'root' } });
     const before = await readFile(f.loopFile, 'utf8');
     const output = { parts: [] };
+    const parts = output.parts;
     await f.plugin['command.execute.before']({ command: 'mission', sessionID: 'root', arguments: argument }, output);
+    assert.equal(output.parts, parts);
     await f.emit();
     assert.equal(await readFile(f.loopFile, 'utf8'), before);
     assert.equal(f.calls.prompts.length, 0);
@@ -498,7 +544,176 @@ for (const argument of ['help', '--help', '-h']) {
 test('a later mission command clears the help-only idle suppression', async (t) => {
   const f = await fixture(t, { loop: { session: 'root' } });
   await f.plugin['command.execute.before']({ command: 'mission', sessionID: 'root', arguments: 'help' }, { parts: [] });
-  await f.plugin['command.execute.before']({ command: 'mission', sessionID: 'root', arguments: '/tmp/ledger.md' }, { parts: [] });
+  f.complete(await f.runCommand());
   await f.emit();
   assert.equal(f.calls.prompts.length, 1);
+});
+
+test('a repeated idle after reload leaves the completed turn and counters untouched', async (t) => {
+  const f = await fixture(t, { autoComplete: false });
+  await f.emit();
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  await f.emit();
+  await f.restart();
+  f.history.get('root').push({ info: { ...defaultMessages[1].info, id: 'msg_another_assistant',
+    time: { created: 4, completed: 5 } }, parts: [] });
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  assert.deepEqual(JSON.parse(snapshot).state, { rounds: 1, previous: 0, stalled: 0 });
+  assert.equal(f.calls.logs.length, 0);
+});
+
+test('an idle from a completed continuation is drained after the admission response', async (t) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const f = await fixture(t, { holdPrompt: held, autoComplete: false });
+  const first = f.emit();
+  try {
+    while (!f.calls.prompts.length) await new Promise((resolve) => setImmediate(resolve));
+    const reservation = JSON.parse(await readFile(f.loopFile, 'utf8'));
+    assert.equal(reservation.dispatch.token, f.calls.prompts[0].body.parts[0].metadata.missionDispatch);
+    assert.equal(reservation.dispatch.nextState.rounds, 1);
+    assert.equal(reservation.state, undefined);
+    f.complete(f.calls.prompts[0].body.parts);
+    await f.emit();
+    await f.emit();
+    assert.equal(f.calls.prompts.length, 1);
+  } finally {
+    release();
+    await first;
+  }
+  assert.equal(f.calls.prompts.length, 2);
+  const state = JSON.parse(await readFile(f.loopFile, 'utf8'));
+  assert.equal(state.state.rounds, 2);
+  assert.notEqual(state.dispatch.token, f.calls.prompts[0].body.parts[0].metadata.missionDispatch);
+});
+
+for (const historyType of ['missing', 'unanswered', 'tool calls', 'foreign completion']) {
+  test(`an interrupted reservation with ${historyType} history is never retried on idle or /mission`, async (t) => {
+    const state = { rounds: 1, previous: 0, stalled: 0 };
+    const dispatch = { token: 'reserved-token', nextState: { ...state, rounds: 2 } };
+    const f = await fixture(t, { loop: { session: 'root', state, dispatch, lastTurn: 'msg_user_1' } });
+    if (historyType !== 'missing') {
+      const token = historyType === 'foreign completion' ? 'other-token' : dispatch.token;
+      f.complete([{ type: 'text', synthetic: true, metadata: { missionDispatch: token } }], 'root',
+        { answer: historyType !== 'unanswered', finish: historyType === 'tool calls' ? 'tool-calls' : 'stop' });
+    }
+    const snapshot = await readFile(f.loopFile, 'utf8');
+    await f.restart();
+    await f.emit();
+    await f.emit();
+    await assert.rejects(f.runCommand(), /reconcile its workers/);
+    assert.equal(f.calls.prompts.length, 0);
+    assert.equal(f.calls.logs.length, 1);
+    assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  });
+}
+
+test('a matching completed prompt recovers a reserved round after reload, including a long tool turn', async (t) => {
+  const state = { rounds: 1, previous: 0, stalled: 0 };
+  const dispatch = { token: 'reserved-token', nextState: { ...state, rounds: 2 } };
+  const f = await fixture(t, { loop: { session: 'root', state, dispatch, lastTurn: 'msg_user_1' }, autoComplete: false });
+  const history = f.complete([{ type: 'text', synthetic: true, metadata: { missionDispatch: dispatch.token } }]);
+  const initialAssistant = history.pop();
+  for (let step = 0; step < 22; step++) {
+    const created = 120 + step * 2;
+    history.push({ info: { ...initialAssistant.info, id: `msg_tool_step_${step}`, finish: 'tool-calls',
+      time: { created, completed: created + 1 } }, parts: [] });
+  }
+  await f.restart();
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 0);
+  history.push({ ...initialAssistant, info: { ...initialAssistant.info, time: { created: 200, completed: 201 } } });
+  await f.emit();
+  const persisted = JSON.parse(await readFile(f.loopFile, 'utf8'));
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(persisted.state.rounds, 3);
+  assert.equal(persisted.lastTurn, initialAssistant.info.parentID);
+  assert.ok(f.calls.message.some(({ messageID }) => messageID === initialAssistant.info.parentID));
+});
+
+test('only the current explicit command turn can bind an unowned ledger', async (t) => {
+  const f = await fixture(t, { external: true, invoke: false });
+  const old = await f.runCommand('old-root');
+  f.complete(old, 'old-root');
+  const current = await f.runCommand();
+  await f.emit('old-root');
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 0);
+  assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).session, undefined);
+  f.complete(current);
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).session, 'root');
+});
+
+test('a fresh owner gets recovery guidance and cannot take over by naming the ledger', async (t) => {
+  const f = await fixture(t, { external: true });
+  await f.emit();
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  await f.restart();
+  await f.emit('fresh-root');
+  await f.emit('fresh-root');
+  await assert.rejects(f.runCommand('fresh-root'), /belongs to session root/);
+  assert.equal(f.calls.logs.length, 1);
+  assert.match(f.calls.logs[0].message, /Reopen that session.*reconcile its work and stop its loop/);
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  assert.equal(f.calls.prompts.length, 1);
+});
+
+test('manual recovery in the owner keeps the last turn deduplicated and permits a new explicit turn', async (t) => {
+  const loop = { session: 'root', admissionFailed: true, lastTurn: 'msg_user_1',
+    state: { rounds: 1, previous: 0, stalled: 0 }, dispatch: { token: 'uncertain' } };
+  const f = await fixture(t, { loop });
+  await assert.rejects(f.runCommand(), /reconcile its workers/);
+  const state = JSON.parse(await readFile(f.loopFile, 'utf8'));
+  delete state.dispatch;
+  delete state.admissionFailed;
+  await writeFile(f.loopFile, JSON.stringify(state));
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 0);
+  f.complete(await f.runCommand());
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+  assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).state.rounds, 2);
+});
+
+test('replayed help idle keeps a bound mission untouched', async (t) => {
+  const f = await fixture(t, { loop: { session: 'root' } });
+  const before = await readFile(f.loopFile, 'utf8');
+  f.complete(await f.runCommand('root', 'help'));
+  await f.emit();
+  await f.restart();
+  await f.emit();
+  assert.equal(await readFile(f.loopFile, 'utf8'), before);
+  assert.equal(f.calls.prompts.length, 0);
+});
+
+test('atomic replacement publishes only complete state and preserves the checkout link and file mode', async (t) => {
+  const writes = [];
+  const f = await fixture(t, { external: true, beforeRename: async (temp, dest) => {
+    writes.push({ temp, dest, before: JSON.parse(await readFile(dest, 'utf8')), next: JSON.parse(await readFile(temp, 'utf8')) });
+  } });
+  await chmod(f.loopFile, 0o640);
+  await f.emit();
+  assert.equal(writes.length, 2);
+  assert.equal(writes[0].before.session, undefined);
+  assert.equal(writes[0].next.dispatch.nextState.rounds, 1);
+  assert.deepEqual(writes[1].before, writes[0].next);
+  assert.equal(writes[1].next.state.rounds, 1);
+  assert.ok(writes.every(({ temp, dest }) => path.dirname(temp) === path.dirname(dest) && dest === f.loopFile));
+  assert.equal((await stat(f.loopFile)).mode & 0o777, 0o640);
+  assert.equal(await readlink(f.pointerFile), f.loopFile);
+  assert.equal((await readdir(path.dirname(f.loopFile))).some((name) => name.endsWith('.tmp')), false);
+});
+
+test('a failed atomic replacement leaves old state readable and sends no prompt', async (t) => {
+  const f = await fixture(t, { beforeRename: async () => { throw new Error('rename unavailable'); } });
+  const before = await readFile(f.loopFile, 'utf8');
+  await f.emit();
+  assert.equal(await readFile(f.loopFile, 'utf8'), before);
+  assert.equal(f.calls.prompts.length, 0);
+  assert.match(f.calls.logs[0].message, /rename unavailable/);
+  assert.equal((await readdir(f.directory)).some((name) => name.endsWith('.tmp')), false);
 });
