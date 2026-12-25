@@ -55,9 +55,9 @@ function dispatchCompleted(messages, token) {
   const user = messages.find((message) => message.info?.role === "user" && hasMarker(message, "missionDispatch", token));
   return user && messages.some((message) => message.info?.parentID === user.info.id && completedAssistant(message));
 }
-function dispatchRecovery(loop, id, file) {
+function dispatchRecovery(loop, id) {
   const command = loop.mode === "afk" ? "/mission --afk" : "/mission";
-  return `Mission continuation needs confirmation in session ${id}. Check the submitted prompt and reconcile its workers. Once settled, remove dispatch and admissionFailed from ${file}, keep lastTurn and the counters, then run ${command} with ${loop.ledger} in the owning session.`;
+  return `Mission continuation needs confirmation in session ${id}. Inspect the prior prompt and reconcile its workers and effects. Then run ${command} --resume-reconciled ${JSON.stringify(loop.ledger)} in the owning session.`;
 }
 function ownerMismatch(loop, id) {
   return `Mission for ${loop.ledger} belongs to session ${loop.session}. Reopen that session, or reconcile its work and stop its loop before using /mission with this ledger in session ${id}. Ownership was left unchanged.`;
@@ -83,13 +83,13 @@ function inspectLedger(ledger) {
       lines.push(line.trimEnd());
     }
   }
-  const tasks = lines.filter((line) => /^- \[[ xX]\]/.test(line));
+  const tasks = lines.filter((line) => /^[ \t]*- \[[ xX]\]/.test(line));
   const checked = tasks.filter((line) => {
-    const evidence = line.match(/^- \[[xX]\].*— evidence: (.+?) → (.+)$/);
+    const evidence = line.match(/^[ \t]*- \[[xX]\].*— evidence: (.+?) → (.+)$/);
     return evidence?.[1].trim() && evidence[2].trim() && !/^(fail|failed|failure)[.!]?$/i.test(evidence[2].trim());
   });
   const verifiedAudit = checked.some((line) => {
-    const check = line.match(/^- \[x\] Final outcome audit — evidence: (\S(?:.*\S)?) → verified$/)?.[1];
+    const check = line.match(/^- \[[xX]\] Final outcome audit — evidence: (\S(?:.*\S)?) → verified$/)?.[1];
     return check && check !== "<check>";
   });
   const blockers = lines.filter((line) => line.startsWith("BLOCKED:"));
@@ -147,8 +147,8 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
         await warnOnce(`owner:${file}:${loop.session}:${id}`, ownerMismatch(loop, id));
         return;
       }
-      if (loop.admissionFailed === true) return;
       const claim = command?.session === id ? command : null;
+      if (loop.admissionFailed === true && !claim?.resume) return;
       if (!loop.session && !claim) {
         await warnOnce(`unbound:${file}:${id}`, `Unbound mission for ${loop.ledger} requires an explicit /mission command in its owning session.`);
         return;
@@ -160,18 +160,27 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       const turn = user?.info.id;
       if (user && hasMarker(user, "missionHelp", true)) return;
       const dispatch = loop.dispatch;
-      if (dispatch && !dispatchCompleted(messages, dispatch.token)) {
+      if (claim && (!user || !hasMarker(user, "missionCommand", claim.token))) {
+        if (loop.session && user && hasMarker(user, "compaction_continue", true)) {
+          await warnOnce(`command:${claim.token}`, dispatchRecovery(loop, id));
+        }
+        return;
+      }
+      const resume = claim?.resume;
+      if (resume && (resume.file !== file || resume.ledger !== loop.ledger
+        || resume.dispatch !== dispatch?.token || resume.lastTurn !== loop.lastTurn
+        || resume.admissionFailed !== loop.admissionFailed)) return;
+      if (dispatch && !resume && !dispatchCompleted(messages, dispatch.token)) {
         if (dispatch.nextState || (turn && turn !== loop.lastTurn)) {
-          await warnOnce(`dispatch:${file}:${dispatch.token}`, dispatchRecovery(loop, id, file));
+          await warnOnce(`dispatch:${file}:${dispatch.token}`, dispatchRecovery(loop, id));
         }
         return;
       }
       if (!turn || loop.lastTurn === turn || !assistant || assistant.info.parentID !== turn || !completedAssistant(assistant)) return;
-      if (claim && !hasMarker(user, "missionCommand", claim.token)) return;
       if (!loop.session && (command !== claim || assistant.info.agent !== "mission")) return;
 
       const ledger = inspectLedger(await readFile(loop.ledger, "utf8"));
-      const saved = dispatch?.nextState ?? loop.state;
+      const saved = (resume ? resume.confirmedState : dispatch?.nextState) ?? loop.state;
       const state = { rounds: saved?.rounds ?? 0, previous: saved?.previous ?? null, stalled: saved?.stalled ?? 0 };
       const previousEvidence = saved?.evidence ?? [];
       if (![state.rounds, state.stalled, loop.max_rounds].every((value) => Number.isSafeInteger(value) && value >= 0)
@@ -196,7 +205,7 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       if (evidence.size) state.evidence = [...evidence];
       state.rounds++;
       const token = randomUUID();
-      const bound = { ...loop, session: id, agent: "mission", ...selected, state: saved, lastTurn: turn };
+      const bound = { ...loop, session: id, agent: "mission", ...selected, state: saved, lastTurn: turn, admissionFailed: undefined };
       const reserved = { ...bound, dispatch: { token, nextState: state } };
       snapshot = await writeLoop(file, snapshot, reserved);
       if (snapshot === null || !await sameLoop(file, snapshot)) return;
@@ -215,7 +224,7 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
         const paused = await writeLoop(file, snapshot, { ...reserved, admissionFailed: true });
         if (paused !== null) {
           notify(`mission admission failed: ${loop.ledger}. Check the owning session before resuming.`);
-          throw new Error(`Mission continuation paused after a prompt admission error: ${error}. ${dispatchRecovery(loop, id, file)}`);
+          throw new Error(`Mission continuation paused after a prompt admission error: ${error}. ${dispatchRecovery(loop, id)}`);
         }
         throw error;
       }
@@ -238,7 +247,8 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
     "command.execute.before": async (input, output) => {
       if (input.command !== "mission") return;
       const id = input.sessionID;
-      if (["help", "--help", "-h"].includes(input.arguments.trim())) {
+      const args = input.arguments.trim();
+      if (["help", "--help", "-h"].includes(args)) {
         if (command?.session === id) command = undefined;
         helpSessions.add(id);
         output.parts.splice(0, output.parts.length, {
@@ -249,15 +259,33 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       }
       const prior = command;
       const claim = { session: id, token: randomUUID() };
+      const recovery = args.match(/^(--afk\s+)?--resume-reconciled(?:\s+|$)(.*)$/);
+      let recoveryPrompt;
       command = claim;
       try {
         const file = await findLoop(directory);
+        if (recovery && !file) throw new Error("Recovery requires an active Mission ledger owned by this session.");
         if (file) {
           const loop = loopConfig(await readFile(file, "utf8"), path.dirname(file));
           if (loop.session && loop.session !== id) throw new Error(ownerMismatch(loop, id));
           if (idleQueues.has(file)) throw new Error("Mission is handling a continuation. Check its owning session before running /mission again.");
-          if (loop.admissionFailed || (loop.dispatch && !dispatchCompleted(await recentMessages(id), loop.dispatch.token))) {
-            throw new Error(dispatchRecovery(loop, id, file));
+          if (recovery || loop.admissionFailed || loop.dispatch) {
+            if (recovery && (!loop.session || Boolean(recovery[1]) !== (loop.mode === "afk")
+              || ![loop.ledger, JSON.stringify(loop.ledger)].includes(recovery[2]))) throw new Error(dispatchRecovery(loop, id));
+            if (!recovery && loop.admissionFailed) throw new Error(dispatchRecovery(loop, id));
+            const confirmed = !recovery && loop.dispatch && dispatchCompleted(await recentMessages(id), loop.dispatch.token);
+            if (!recovery && !confirmed) throw new Error(dispatchRecovery(loop, id));
+            const status = await client.session.status({});
+            if (status.error || !status.data) throw new Error("Could not check the Mission owner's session status.");
+            if (status.data[id] && status.data[id].type !== "idle") throw new Error("The Mission owner is still running. Wait for it to stop before resuming.");
+            // The owner's command can push the prior dispatch out of recent history.
+            claim.resume = {
+              file, ledger: loop.ledger, dispatch: loop.dispatch?.token, lastTurn: loop.lastTurn, admissionFailed: loop.admissionFailed,
+              confirmedState: confirmed ? loop.dispatch.nextState : undefined,
+            };
+            if (recovery) {
+              recoveryPrompt = `Read ${skill} and follow its Resume section for ${JSON.stringify(loop.ledger)}${loop.mode === "afk" ? " in --afk mode" : ""}. The owner requested recovery after reconciling the previous submission. Check the ledger and outstanding work before taking action. Preserve the recorded limits and never repeat an action based on missing history.`;
+            }
           }
         }
         if (command !== claim) throw new Error("A newer /mission command superseded this invocation.");
@@ -269,8 +297,10 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       const text = output.parts.find((part) => part.type === "text");
       if (text) {
         text.metadata = { ...text.metadata, missionCommand: command.token };
+        if (recoveryPrompt) text.text = recoveryPrompt;
       } else {
-        output.parts.push({ type: "text", text: "", synthetic: true, ignored: true, metadata: { missionCommand: command.token } });
+        output.parts.push({ type: "text", text: recoveryPrompt ?? "", synthetic: true, ignored: !recoveryPrompt,
+          metadata: { missionCommand: command.token } });
       }
     },
     event: async ({ event }) => {

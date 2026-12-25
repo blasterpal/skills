@@ -35,6 +35,7 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
   const loadPlugin = () => import(`data:text/javascript;base64,${Buffer.from(source + '\n//' + key + '-' + generation++).toString('base64')}`);
   let { MissionLoopPlugin } = await loadPlugin();
   const calls = { prompts: [], messages: 0, message: [], gets: [], logs: [], notifications: globalThis[key] };
+  const statuses = {};
   const history = new Map([['root', structuredClone(messages)]]);
   const complete = (parts, sessionID = 'root', { answer = true, finish = 'stop', toolParts = [] } = {}) => {
     const entries = history.get(sessionID) ?? [];
@@ -52,6 +53,7 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
   const client = {
     session: {
       get: async ({ path: params }) => { calls.gets.push(params); return { data: { id: params.id, parentID } }; },
+      status: async () => ({ data: { ...statuses } }),
       messages: async ({ path: params, query }) => {
         assert.equal(query.limit, 20);
         calls.messages++;
@@ -97,7 +99,7 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
     await rm(directory, { recursive: true, force: true });
     if (external) await rm(missionDirectory, { recursive: true, force: true });
   });
-  return { plugin, calls, emit, restart, attach, loopFile, pointerFile, ledgerFile, exists, directory, runCommand, complete, history };
+  return { plugin, calls, emit, restart, attach, loopFile, pointerFile, ledgerFile, exists, directory, runCommand, complete, history, statuses };
 }
 
 test('external loop resolves its ledger from the mission directory and persists across reloads', async (t) => {
@@ -263,6 +265,15 @@ test('verified completion removes the loop and notifies without prompting', asyn
   assert.match(JSON.stringify(f.calls.notifications), /mission done/);
 });
 
+test('an uppercase audit tick and checked nested task satisfy the completion gate', async (t) => {
+  const f = await fixture(t, { ledger: '- [x] Export — evidence: report → pass\n' +
+    '  - [X] Check CSV escaping — evidence: npm test → pass\n' + verifiedAudit.replace('[x]', '[X]') });
+  await f.emit();
+  assert.equal(await f.exists(), false);
+  assert.equal(f.calls.prompts.length, 0);
+  assert.match(JSON.stringify(f.calls.notifications), /mission done/);
+});
+
 test('unchecked evidence remains incomplete', async (t) => {
   const f = await fixture(t, { ledger: '- [x] First batch\n' + verifiedAudit });
   await f.emit();
@@ -278,6 +289,7 @@ for (const [name, ledger] of [
   ['an audit with the template placeholder', '- [x] Final outcome audit — evidence: <check> → verified\n'],
   ['an audit example in a code fence', '~~~markdown\n' + verifiedAudit + '~~~\n'],
   ['an open task alongside a verified audit', '- [ ] Run export check\n' + verifiedAudit],
+  ['an open nested task alongside a verified audit', '- [x] Export — evidence: report → pass\n  - [ ] Check CSV escaping\n' + verifiedAudit],
   ['a failed task alongside a verified audit', '- [x] Run export check — evidence: npm test → FAIL\n' + verifiedAudit],
 ]) {
   test(`ledger with ${name} stays incomplete`, async (t) => {
@@ -397,7 +409,7 @@ for (const throwPromptError of [false, true]) {
     assert.equal(f.calls.prompts.length, 1);
     assert.equal(f.calls.logs.length, 1);
     assert.match(f.calls.logs[0].message, /response lost after submission/);
-    assert.match(f.calls.logs[0].message, /remove dispatch and admissionFailed/);
+    assert.match(f.calls.logs[0].message, /--resume-reconciled/);
     assert.equal(f.calls.notifications.length, 1);
     assert.match(JSON.stringify(f.calls.notifications), /mission admission failed/);
   });
@@ -633,6 +645,63 @@ test('a matching completed prompt recovers a reserved round after reload, includ
   assert.ok(f.calls.message.some(({ messageID }) => messageID === initialAssistant.info.parentID));
 });
 
+test('an owner command can finish after the confirmed dispatch has fallen out of the recent history', async (t) => {
+  const f = await fixture(t, { autoComplete: false });
+  await f.emit();
+  const prior = JSON.parse(await readFile(f.loopFile, 'utf8')).dispatch;
+  assert.equal(prior.nextState, undefined);
+  f.complete(f.calls.prompts[0].body.parts);
+  await f.restart();
+  const history = f.complete(await f.runCommand());
+  const final = history.pop();
+  for (let step = 0; step < 22; step++) {
+    history.push({ info: { ...final.info, id: `msg_command_step_${step}`, finish: 'tool-calls',
+      time: { created: 300 + step, completed: 301 + step } }, parts: [] });
+  }
+  history.push({ ...final, info: { ...final.info, time: { created: 400, completed: 401 } } });
+  assert.ok(!history.slice(-20).some((message) => message.parts.some((part) => part.metadata?.missionDispatch === prior.token)));
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 2);
+  assert.equal(f.calls.logs.length, 0);
+  const state = JSON.parse(await readFile(f.loopFile, 'utf8'));
+  assert.equal(state.state.rounds, 2);
+  assert.equal(state.lastTurn, final.info.parentID);
+});
+
+for (const kind of ['aborted', 'compacted']) {
+  test(`the owner can explicitly recover from ${kind} dispatch history without editing state`, async (t) => {
+    const f = await fixture(t, { loop: { mode: 'afk' }, autoComplete: false });
+    await f.emit();
+    const history = f.complete(f.calls.prompts[0].body.parts, 'root', { finish: 'tool-calls' });
+    if (kind === 'aborted') {
+      history.at(-1).info.error = { name: 'MessageAbortedError', data: { message: 'aborted' } };
+    } else {
+      f.complete([{ type: 'text', synthetic: true, metadata: { compaction_continue: true }, text: 'Continue after compaction' }]);
+    }
+    const snapshot = await readFile(f.loopFile, 'utf8');
+    await f.restart();
+    await f.emit();
+    await assert.rejects(f.runCommand(), /--afk --resume-reconciled/);
+    const args = `--afk --resume-reconciled "${f.ledgerFile}"`;
+    f.statuses.root = { type: 'busy' };
+    await assert.rejects(f.runCommand('root', args), /still running/);
+    f.statuses.root = { type: 'retry', attempt: 2, message: 'retrying', next: 300 };
+    await assert.rejects(f.runCommand('root', args), /still running/);
+    delete f.statuses.root;
+    await assert.rejects(f.runCommand('root', `--resume-reconciled "${f.ledgerFile}"`), /--afk --resume-reconciled/);
+    await assert.rejects(f.runCommand('root', '--afk --resume-reconciled "/different/ledger.md"'), /--afk --resume-reconciled/);
+    await assert.rejects(f.runCommand('fresh-root', args), /belongs to session root/);
+    assert.equal(f.calls.prompts.length, 1);
+    assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+    const parts = await f.runCommand('root', args);
+    assert.match(parts[0].text, /outstanding work/);
+    f.complete(parts);
+    await f.emit();
+    assert.equal(f.calls.prompts.length, 2);
+    assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).state.rounds, 2);
+  });
+}
+
 test('only the current explicit command turn can bind an unowned ledger', async (t) => {
   const f = await fixture(t, { external: true, invoke: false });
   const old = await f.runCommand('old-root');
@@ -662,21 +731,57 @@ test('a fresh owner gets recovery guidance and cannot take over by naming the le
   assert.equal(f.calls.prompts.length, 1);
 });
 
-test('manual recovery in the owner keeps the last turn deduplicated and permits a new explicit turn', async (t) => {
+test('manual recovery in the owner keeps the last turn deduplicated and clears the failed dispatch only after a new explicit turn', async (t) => {
   const loop = { session: 'root', admissionFailed: true, lastTurn: 'msg_user_1',
     state: { rounds: 1, previous: 0, stalled: 0 }, dispatch: { token: 'uncertain' } };
   const f = await fixture(t, { loop });
   await assert.rejects(f.runCommand(), /reconcile its workers/);
-  const state = JSON.parse(await readFile(f.loopFile, 'utf8'));
-  delete state.dispatch;
-  delete state.admissionFailed;
-  await writeFile(f.loopFile, JSON.stringify(state));
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  const parts = await f.runCommand('root', `--resume-reconciled "${f.ledgerFile}"`);
   await f.emit();
   assert.equal(f.calls.prompts.length, 0);
-  f.complete(await f.runCommand());
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  f.complete(parts);
   await f.emit();
   assert.equal(f.calls.prompts.length, 1);
-  assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).state.rounds, 2);
+  const state = JSON.parse(await readFile(f.loopFile, 'utf8'));
+  assert.equal(state.state.rounds, 2);
+  assert.equal(state.admissionFailed, undefined);
+  assert.notEqual(state.dispatch.token, loop.dispatch.token);
+});
+
+test('a synthetic compaction turn during explicit recovery cannot clear the pause', async (t) => {
+  const loop = { session: 'root', admissionFailed: true, lastTurn: 'msg_user_1', dispatch: { token: 'uncertain' } };
+  const f = await fixture(t, { loop });
+  const args = `--resume-reconciled "${f.ledgerFile}"`;
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  f.complete(await f.runCommand('root', args), 'root', { finish: 'tool-calls' });
+  f.complete([{ type: 'text', synthetic: true, metadata: { compaction_continue: true } }]);
+  await f.emit();
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 0);
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  assert.equal(f.calls.logs.length, 1);
+  assert.match(f.calls.logs[0].message, /--resume-reconciled/);
+  f.complete(await f.runCommand('root', args));
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
+});
+
+test('a reload during recovery keeps the pause and the owner can issue a new recovery command', async (t) => {
+  const loop = { session: 'root', admissionFailed: true, lastTurn: 'msg_user_1', dispatch: { token: 'uncertain' } };
+  const f = await fixture(t, { loop });
+  const args = `--resume-reconciled "${f.ledgerFile}"`;
+  const snapshot = await readFile(f.loopFile, 'utf8');
+  const abandoned = await f.runCommand('root', args);
+  await f.restart();
+  f.complete(abandoned);
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 0);
+  assert.equal(await readFile(f.loopFile, 'utf8'), snapshot);
+  f.complete(await f.runCommand('root', args));
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 1);
 });
 
 test('replayed help idle keeps a bound mission untouched', async (t) => {
