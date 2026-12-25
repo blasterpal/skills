@@ -1,6 +1,6 @@
 # Independent AFK decision review
 
-Use the named `mission-judge` OpenCode subagent with an explicit per-call model different from the proposer; prefer a different model family. Resolve it within the active environment using [MODEL_ROUTING.md](MODEL_ROUTING.md). A profile is an optional default, not a prerequisite. Record requested route and actual reported model separately. Configured provider/model IDs establish the requested route, not proof of the upstream deployment. If the judge is unavailable or uses the same actual model, record the limitation; never claim independent convergence.
+Choose a highly capable independent model from any authorized vendor, preferably a different family. Use a fresh read-only context. In OpenCode use `mission-judge` with [explicit routing](MODEL_ROUTING.md). Else use the available agent or CLI. Record requested and actual model when available. If independence cannot be verified, mark the judgment unvalidated.
 
 The judge has read-only tools, no worker delegation, and no authority over the ledger, tracker, or integration branch. The orchestrator persists its reports and verifies its factual claims. Permission settings reduce tool access; they are not an OS sandbox.
 

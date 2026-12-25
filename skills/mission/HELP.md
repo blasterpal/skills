@@ -25,7 +25,7 @@ no push, publication, or merge into main.
 
 A planning-only request ends at a draft, specification, or ticket breakdown. An implementation request continues through tested code and review. Existing source briefs are preserved rather than overwritten as ledgers.
 
-Before a new mission starts, mission asks where its home should be, suggesting `~/hq/missions/` or a custom directory. This setup question also applies to AFK mode unless you already supplied the location. Each mission gets a unique `<date>-<topic>/` folder outside all code checkouts and worktrees. Ledgers, results, briefs, judge reports, handoffs, and scratch evidence live there; workers receive the same absolute paths. Resuming reuses that directory. Older checkout-local state is moved to an agreed external home before workers resume, leaving a pointer behind.
+Use the chosen mission home or established domain default. Ask if unclear. Save the ledger, decisions, evidence and checkpoint together outside code checkouts. Resume from the absolute ledger path using the same mode. Reconcile workers and any uncertain effects before retrying.
 
 ## Attended or AFK
 
@@ -45,7 +45,7 @@ Use <provider/model-X> for implementation and <provider/model-Y> for judging.
 Run independent tickets in parallel.
 ```
 
-Use actual IDs from `opencode models`. Mission stays within the active environment’s configured providers and credentials. Profiles are optional bundles of defaults, not a requirement. An independent judge needs a different model, preferably a different family. Mission retains the current model for ordinary work unless the task, user preference, or applicable defaults call for another permitted route.
+Use actual IDs from `opencode models`. Mission stays within the active environment’s configured providers and credentials. Profiles are optional bundles of defaults, not a requirement. For material decisions choose a highly capable judge from any authorized vendor, independent of the proposer. Mission retains the current model for ordinary work unless the task, user preference, or applicable defaults call for another permitted route.
 
 Workers own separate files or worktrees. Candidate integrations are verified before the integration branch advances. In published `opencode-task-model@1.3.1`, background tasks are read-only; concurrent foreground tasks support editing under their agent permissions.
 
@@ -59,7 +59,7 @@ Workers own separate files or worktrees. Candidate integrations are verified bef
 
 ## Prerequisites and outputs
 
-Matt’s workflow skills must be available for the phases the objective needs: wayfinder/grilling and domain modeling, to-spec, to-tickets, research/prototype, implementation/TDD, and code review. Mission reads the applicable skill before using its method and reports missing dependencies.
+Use Matt’s skills where useful, including wayfinder/grilling and domain modeling, to-spec, to-tickets, research/prototype, implementation/TDD, and code review. Mission reads the applicable skill before using its method and reports missing dependencies.
 
 OpenCode additionally needs the bundled mission agent and continuation plugin; per-call model selection uses the separate task-model plugin. See [OPENCODE.md](OPENCODE.md) for runtime setup and [MODEL_ROUTING.md](MODEL_ROUTING.md) for routing details.
 
