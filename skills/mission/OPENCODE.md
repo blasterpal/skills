@@ -53,7 +53,7 @@ This skill's `opencode/` directory contains the agents, optional profile example
 
 ## Continuation
 
-The mission agent creates `<mission directory>/.mission-state.json` during startup, after resolving the ledger, and a symlink of the same name in the OpenCode launch directory. The plugin resolves that symlink before reading, updating, or removing state. It resolves relative ledger paths from the state file’s directory and serializes in-process continuations by the canonical state path. Only the owning root session may resume it; children never own it. Unbound state must originate from `mission`. The plugin preserves its orchestrator model/variant, serializes scheduling, and persists round/stall counters across restarts. Replacement state remains owned by its new session. Removing shared state stops continuation and leaves the checkout symlink inactive. A legacy checkout-local `.loop` remains readable when no new discovery pointer exists; a dangling new pointer does not reactivate a legacy loop. Migrate stopped legacy state to the new shared filename before resuming. Restart OpenCode to load this plugin change.
+The mission agent creates `<mission directory>/.mission-state.json` during startup, after resolving the ledger, and a symlink of the same name in the OpenCode launch directory. The plugin resolves that symlink before reading, updating, or removing state. It resolves relative ledger paths from the state file’s directory and serializes in-process continuations by the canonical state path. Only the owning root session may resume it; children never own it. An explicit `/mission` command binds new state after its first completed turn. Reopen the original session after a restart. A fresh session cannot take ownership until you reconcile the prior work and stop its loop. The plugin preserves its orchestrator model/variant, serializes scheduling, and persists round/stall counters across restarts. Replacement state remains owned by its new session. Removing shared state stops continuation and leaves the checkout symlink inactive. A legacy checkout-local `.loop` remains readable when no new discovery pointer exists; a dangling new pointer does not reactivate a legacy loop. Migrate stopped legacy state to the new shared filename before resuming. Restart OpenCode to load this plugin change.
 
 The default cap is 20 continuation rounds; `/mission --afk --max-rounds N ...` changes it. The ledger records task retries. Collect workers and verify each batch before yielding. Cap/no-progress stops retain partial results. Use a persistent TUI/server session for unattended continuation; one-shot `opencode run` is a bounded check, not a persistent mission host.
 
@@ -76,4 +76,13 @@ Keep a final task open as `- [ ] Final outcome audit`. After checking all outcom
 
 Older ledgers need this line before automatic completion. When a substantial investigation advances without completing a task, record `Progress: <new evidence pointer>` in the current checkpoint. Change the pointer only for new evidence. A timestamp or routine status update does not show progress. Keep a single OpenCode host per active mission. After a failed or uncertain dispatch, check the original session before attempting another launch.
 
-If prompt submission fails, the plugin sets `admissionFailed: true` in the shared state and stops dispatching. Check the owning session for an accepted prompt and reconcile any workers before clearing that flag. Leave the other fields intact. Continue in the owner with the original mode and absolute ledger path if no work is running.
+## Recover an uncertain continuation
+
+Restarting OpenCode alone may leave a mission idle. Reopen the owning session and run the original command with its absolute ledger path. If OpenCode cannot confirm what ran, check the conversation, live workers, worktrees and external outcomes first. Wait for active work. When you have reconciled the previous submission, run the matching command in that idle owner session.
+
+```text
+/mission --resume-reconciled "/absolute/path/to/ledger.md"
+/mission --afk --resume-reconciled "/absolute/path/to/ledger.md"
+```
+
+Use the exact ledger path and original mode. This is an explicit recovery after checking for duplicate effects. It preserves the active loop’s ownership and limits. To change sessions, reconcile and stop the original loop before starting a new one. A new loop resets the round budget. The ledger retains prior attempts.
