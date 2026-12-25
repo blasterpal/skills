@@ -17,18 +17,8 @@ Read each named skill's actual `SKILL.md` before using it. Resolve it through th
 
 Enter at the actual state of the work; reuse valid specs and tickets. Continue only to the result authorized by the objective. Preserve the distinction between wayfinder decision tickets and implementation tickets. Research is evidence, not approval.
 
-## Confirmations and publication
+## Working agreements
 
-Normal mode respects the skills' human confirmations. In AFK, [AFK.md](AFK.md) and [JUDGE.md](JUDGE.md) replace ordinary design waits with judged provisional choices. Record them beside the affected draft; never present them as the user's answers.
+Use the workflow only for the relevant step. Keep decisions that require an actual human exchange open, including Wayfinder HITL tickets. For ordinary design choices in unattended work, follow [AFK](AFK.md#round). Keep provisional choices distinct from human confirmations. Follow the [mission's authorization](SKILL.md#start) for every external action. Draft locally when publication is outside scope.
 
-Wayfinder HITL tickets remain open without a genuine human exchange, even if an AFK answer is converged. Keep its one-non-research-resolution-per-session rule; parallelize research and preparation instead of manufacturing sessions to bypass it. A completed draft can meet a planning objective while its formal decisions remain unapproved.
-
-`to-spec` test-boundary confirmation, `to-tickets` breakdown approval, and `tdd` testing choices remain distinguishable from provisional substitutes. A pending mandatory human decision can coexist with useful draft work. Approved planning is required unless the build objective explicitly delegates the relevant low-stakes provisional choices; a judge cannot supply that authorization.
-
-Some skills publish issues, push research branches, open PRs, commit, merge, or close tickets. Apply the mission's existing authorization and repository workflow to each action. Without publication authority, prepare reviewable local drafts in the external mission directory and record the missing action. Never label an unapproved proposal `ready-for-agent` or claim that tickets exist before publishing them. Do not close implementation tickets before the repository's completion condition holds.
-
-## Parallel implementation
-
-The mission primary agent performs `implement-spec`'s coordinator work. It dispatches implementers directly, observes dependencies, and gives a single merger each completed branch in turn. It does not launch an `implement-spec` coordinator that also schedules the same tickets. Workers read their assigned method directly when the runtime's nesting limit prevents that skill's usual helper delegation.
-
-Pin the review base before implementation. Test each candidate integration before advancing the integration branch; keep a failed candidate separate so unrelated work uses the last verified base. Release dependent tickets only after the integration branch points to the checked candidate commit. Run independent Standards and Spec reviews against the same final commit, then fix and verify relevant findings. Resolve disagreements against the requirements and evidence rather than averaging the reviews.
+Mission coordinates `implement-spec` directly. Use [one scheduler and one merger](SKILL.md#delegation). Pin the base before implementation. Run independent Standards and Spec reviews against the same final commit, then fix and verify relevant findings. Follow repository rules for ticket closure.
