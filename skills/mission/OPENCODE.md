@@ -65,3 +65,15 @@ node --test skills/mission/opencode/mission-loop.test.mjs
 ```
 
 Inspect resolved agent and model settings inside the launching environment. Raw resolved configuration can contain sensitive settings; do not publish it. Plugin unit tests use synthetic sessions and mocked provider/notification calls. Live verification records should identify which environment and routes were actually tested; they do not establish success on an arbitrary product build.
+
+## Ledger format
+
+Keep a final task open as `- [ ] Final outcome audit`. After checking all outcomes and verifying the other tasks, use this exact line with the actual check in place of the placeholder.
+
+```text
+- [x] Final outcome audit — evidence: <check> → verified
+```
+
+Older ledgers need this line before automatic completion. When a substantial investigation advances without completing a task, record `Progress: <new evidence pointer>` in the current checkpoint. Change the pointer only for new evidence. A timestamp or routine status update does not show progress. Keep a single OpenCode host per active mission. After a failed or uncertain dispatch, check the original session before attempting another launch.
+
+If prompt submission fails, the plugin sets `admissionFailed: true` in the shared state and stops dispatching. Check the owning session for an accepted prompt and reconcile any workers before clearing that flag. Leave the other fields intact. Continue in the owner with the original mode and absolute ledger path if no work is running.
