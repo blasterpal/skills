@@ -5,12 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 const sourcePath = new URL('./mission-loop.js', import.meta.url);
+const verifiedAudit = '- [x] Final outcome audit — evidence: replay acceptance cases at abc123 → verified\n';
 let sequence = 0;
 const defaultMessages = [
   { info: { role: 'user', id: 'user-1', time: { created: 1 }, agent: 'mission', model: { providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' } }, parts: [] },
   { info: { role: 'assistant', id: 'assistant-1', parentID: 'user-1', time: { created: 2 }, agent: 'mission', providerID: 'profile-provider', modelID: 'selected-model', variant: 'high' }, parts: [] },
 ];
-async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages = defaultMessages, parentID, promptError, holdPrompt, holdMessages, external = false, legacy = false } = {}) {
+async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages = defaultMessages, parentID, promptError, throwPromptError, holdPrompt, holdMessages, external = false, legacy = false } = {}) {
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'mission-loop-test-')));
   const missionDirectory = external ? await realpath(await mkdtemp(path.join(os.tmpdir(), 'mission-home-test-'))) : directory;
   const filename = legacy ? '.loop' : '.mission-state.json';
@@ -33,7 +34,12 @@ async function fixture(t, { loop = {}, ledger = '- [ ] First batch\n', messages 
     session: {
       get: async ({ path: params }) => { calls.gets.push(params); return { data: { id: params.id, parentID } }; },
       messages: async ({ path: params, query }) => { assert.equal(params.id, 'root'); assert.equal(query.limit, 20); calls.messages++; if (holdMessages) await holdMessages; return { data: messages }; },
-      promptAsync: async (params) => { calls.prompts.push(params); if (holdPrompt) await holdPrompt; return promptError ? { error: promptError } : {}; },
+      promptAsync: async (params) => {
+        calls.prompts.push(params);
+        if (holdPrompt) await holdPrompt;
+        if (throwPromptError) throw promptError;
+        return promptError ? { error: promptError } : {};
+      },
     },
     app: { log: async (params) => { calls.logs.push(params.body); } },
   };
@@ -69,7 +75,7 @@ test('external loop resolves its ledger from the mission directory and persists 
 });
 
 test('completed external loop is removed while the checkout pointer remains inert', async (t) => {
-  const f = await fixture(t, { external: true, ledger: '- [x] Done — evidence: check → pass\n' });
+  const f = await fixture(t, { external: true, ledger: verifiedAudit });
   await f.emit();
   assert.equal(await f.exists(), false);
   assert.equal(await readlink(f.pointerFile), f.loopFile);
@@ -126,6 +132,8 @@ test('first root idle binds session and preserves the actual model and variant',
   assert.equal(f.calls.prompts[0].body.variant, 'high');
   assert.match(f.calls.prompts[0].body.parts[0].text, /one ready batch/);
   assert.match(f.calls.prompts[0].body.parts[0].text, /configured judge/);
+  assert.match(f.calls.prompts[0].body.parts[0].text, /Progress: <new evidence pointer>/);
+  assert.match(f.calls.prompts[0].body.parts[0].text, /Final outcome audit — evidence: <check> → verified/);
 });
 
 test('continuation uses persisted model even if message selection changes', async (t) => {
@@ -149,7 +157,7 @@ test('latest assistant model wins; parent user supplies absent assistant variant
 });
 
 test('child session never binds, resumes, or removes the loop', async (t) => {
-  const f = await fixture(t, { parentID: 'parent', ledger: '- [x] Done — evidence: check → pass\n' });
+  const f = await fixture(t, { parentID: 'parent', ledger: verifiedAudit });
   const initial = await readFile(f.loopFile, 'utf8');
   await f.emit();
   assert.equal(await readFile(f.loopFile, 'utf8'), initial);
@@ -204,7 +212,7 @@ test('an inactive shared-state pointer does not reactivate a legacy loop', async
 });
 
 test('verified completion removes the loop and notifies without prompting', async (t) => {
-  const f = await fixture(t, { ledger: '- [x] First batch — evidence: test command → 12 passed\n' });
+  const f = await fixture(t, { ledger: '- [x] First batch — evidence: test command → 12 passed\n' + verifiedAudit });
   await f.emit();
   assert.equal(await f.exists(), false);
   assert.equal(f.calls.prompts.length, 0);
@@ -213,11 +221,30 @@ test('verified completion removes the loop and notifies without prompting', asyn
 });
 
 test('unchecked evidence remains incomplete', async (t) => {
-  const f = await fixture(t, { ledger: '- [x] First batch\n' });
+  const f = await fixture(t, { ledger: '- [x] First batch\n' + verifiedAudit });
   await f.emit();
   assert.equal(await f.exists(), true);
   assert.equal(f.calls.prompts.length, 1);
 });
+
+for (const [name, ledger] of [
+  ['only headings', '# Ledger\n## Final outcome audit\n'],
+  ['completed tasks with no audit', '- [x] First batch — evidence: test command → 12 passed\n'],
+  ['a failed audit', '- [x] Final outcome audit — evidence: replay acceptance cases → FAIL\n'],
+  ['an audit with a blank check', '- [x] Final outcome audit — evidence:    → verified\n'],
+  ['an audit with the template placeholder', '- [x] Final outcome audit — evidence: <check> → verified\n'],
+  ['an audit example in a code fence', '~~~markdown\n' + verifiedAudit + '~~~\n'],
+  ['an open task alongside a verified audit', '- [ ] Run export check\n' + verifiedAudit],
+  ['a failed task alongside a verified audit', '- [x] Run export check — evidence: npm test → FAIL\n' + verifiedAudit],
+]) {
+  test(`ledger with ${name} stays incomplete`, async (t) => {
+    const f = await fixture(t, { external: true, ledger });
+    await f.emit();
+    assert.equal(await f.exists(), true);
+    assert.equal(f.calls.prompts.length, 1);
+    assert.equal(f.calls.notifications.length, 0);
+  });
+}
 
 test('BLOCKED terminates the whole mission', async (t) => {
   const f = await fixture(t, { ledger: '- [ ] First batch\nBLOCKED: First batch — owner approval needed\n' });
@@ -256,6 +283,46 @@ test('verified progress resets the stalled-round count', async (t) => {
   assert.equal(await f.exists(), true);
 });
 
+test('new evidence advances a legacy loop across reloads without a task tick and respects the cap', async (t) => {
+  const pending = '- [ ] Diagnose export failure\n- [ ] Final outcome audit\n';
+  const reproduction = 'reports/repro-at-abc123.md';
+  const reducedCase = 'fixtures/minimal-export.csv';
+  const f = await fixture(t, {
+    ledger: pending,
+    loop: { session: 'root', max_rounds: 4, state: { rounds: 2, previous: 0, stalled: 1 } },
+  });
+  await writeFile(f.ledgerFile, pending + `Progress: ${reproduction}\n`);
+  await f.emit();
+  assert.deepEqual(JSON.parse(await readFile(f.loopFile, 'utf8')).state,
+    { rounds: 3, previous: 0, stalled: 0, evidence: [reproduction] });
+  await f.restart();
+  await writeFile(f.ledgerFile, pending + `Progress: ${reducedCase}\n`);
+  await f.emit();
+  assert.deepEqual(JSON.parse(await readFile(f.loopFile, 'utf8')).state,
+    { rounds: 4, previous: 0, stalled: 0, evidence: [reproduction, reducedCase] });
+  await writeFile(f.ledgerFile, pending + 'Progress: reports/fix-at-def456.md\n');
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 2);
+  assert.equal(await f.exists(), false);
+  assert.match(JSON.stringify(f.calls.notifications), /mission round cap/);
+});
+
+test('timestamps, prose, fenced examples and repeated evidence do not keep a stalled loop alive', async (t) => {
+  const pending = '- [ ] Diagnose export failure\n- [ ] Final outcome audit\n';
+  const evidence = 'Progress: reports/repro-at-abc123.md';
+  const f = await fixture(t, { ledger: pending + evidence + '\n' });
+  await f.emit();
+  await writeFile(f.ledgerFile, pending + 'Updated: 07:00\nCheckpoint: checking logs\n');
+  await f.emit();
+  await f.restart();
+  await writeFile(f.ledgerFile, pending + 'Updated: 08:00\nCheckpoint: still looking\n' +
+    evidence + '  \n' + evidence + '\n```text\nProgress: example.md\n```\n');
+  await f.emit();
+  assert.equal(f.calls.prompts.length, 2);
+  assert.equal(await f.exists(), false);
+  assert.match(JSON.stringify(f.calls.notifications), /mission no progress/);
+});
+
 test('overlapping idle events schedule only one continuation', async (t) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -268,15 +335,30 @@ test('overlapping idle events schedule only one continuation', async (t) => {
   assert.equal(f.calls.prompts.length, 1);
 });
 
-test('a prompt failure is logged and does not consume a successful round', async (t) => {
-  const f = await fixture(t, { loop: { max_rounds: 1 }, promptError: new Error('offline failure') });
-  await f.emit();
-  await f.emit();
-  assert.equal(f.calls.prompts.length, 2);
-  assert.equal(await f.exists(), true);
-  assert.equal(f.calls.logs.length, 2);
-  assert.match(f.calls.logs[0].message, /offline failure/);
-});
+for (const throwPromptError of [false, true]) {
+  test(`a ${throwPromptError ? 'thrown' : 'returned'} admission error is surfaced once and pauses without consuming a round`, async (t) => {
+    const state = { rounds: 1, previous: 0, stalled: 0 };
+    const f = await fixture(t, {
+      external: true, loop: { max_rounds: 2, state },
+      promptError: new Error('response lost after submission'), throwPromptError,
+    });
+    await f.emit();
+    await f.emit();
+    await f.restart();
+    await f.emit();
+    const persisted = JSON.parse(await readFile(f.loopFile, 'utf8'));
+    assert.deepEqual(persisted.state, state);
+    assert.equal(persisted.admissionFailed, true);
+    assert.equal(persisted.session, 'root');
+    assert.equal(await readlink(f.pointerFile), f.loopFile);
+    assert.equal(f.calls.prompts.length, 1);
+    assert.equal(f.calls.logs.length, 1);
+    assert.match(f.calls.logs[0].message, /response lost after submission/);
+    assert.match(f.calls.logs[0].message, /before clearing admissionFailed/);
+    assert.equal(f.calls.notifications.length, 1);
+    assert.match(JSON.stringify(f.calls.notifications), /mission admission failed/);
+  });
+}
 
 
 test('unrelated root cannot claim an unbound loop and logs once', async (t) => {
@@ -293,7 +375,7 @@ test('unrelated root cannot claim an unbound loop and logs once', async (t) => {
 });
 
 test('unrelated root cannot remove a completed unbound loop', async (t) => {
-  const f = await fixture(t, { ledger: '- [x] Done — evidence: test → pass\n', messages: [{ info: { role: 'assistant', agent: 'build', providerID: 'other', modelID: 'other', time: { created: 1 } } }] });
+  const f = await fixture(t, { ledger: verifiedAudit, messages: [{ info: { role: 'assistant', agent: 'build', providerID: 'other', modelID: 'other', time: { created: 1 } } }] });
   const initial = await readFile(f.loopFile, 'utf8');
   await f.emit();
   assert.equal(await readFile(f.loopFile, 'utf8'), initial);
@@ -349,7 +431,7 @@ test('different root sessions cannot schedule the same loop concurrently', async
   assert.equal(JSON.parse(await readFile(f.loopFile, 'utf8')).session, 'root');
 });
 
-for (const [name, ledger] of [['pending', '- [ ] First batch\n'], ['completed', '- [x] First batch — evidence: check → pass\n']]) {
+for (const [name, ledger] of [['pending', '- [ ] First batch\n'], ['completed', verifiedAudit]]) {
   test(`replacement loop is preserved while checking ownership of an old ${name} loop`, async (t) => {
     let release;
     const held = new Promise((resolve) => { release = resolve; });
@@ -366,18 +448,21 @@ for (const [name, ledger] of [['pending', '- [ ] First batch\n'], ['completed', 
   });
 }
 
-test('replacement loop is not overwritten after asynchronous prompt admission', async (t) => {
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  const f = await fixture(t, { holdPrompt: held });
-  const first = f.emit();
-  while (!f.calls.prompts.length) await new Promise((resolve) => setImmediate(resolve));
-  const replacement = JSON.stringify({ ledger: 'new-ledger.md', session: 'replacement', max_rounds: 4 });
-  await writeFile(f.loopFile, replacement);
-  release();
-  await first;
-  assert.equal(await readFile(f.loopFile, 'utf8'), replacement);
-});
+for (const promptError of [undefined, new Error('response lost')]) {
+  test(`replacement loop is preserved after ${promptError ? 'failed' : 'successful'} asynchronous prompt admission`, async (t) => {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const f = await fixture(t, { holdPrompt: held, promptError });
+    const first = f.emit();
+    while (!f.calls.prompts.length) await new Promise((resolve) => setImmediate(resolve));
+    const replacement = JSON.stringify({ ledger: 'new-ledger.md', session: 'replacement', max_rounds: 4 });
+    await writeFile(f.loopFile, replacement);
+    release();
+    await first;
+    assert.equal(await readFile(f.loopFile, 'utf8'), replacement);
+    assert.equal(f.calls.notifications.length, 0);
+  });
+}
 
 test('invalid persisted counters cannot bypass the round cap', async (t) => {
   const f = await fixture(t, { loop: { session: 'root', state: { rounds: -1, previous: null, stalled: 0 } } });
