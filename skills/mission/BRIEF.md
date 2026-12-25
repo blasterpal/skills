@@ -5,10 +5,10 @@ Give one worker a self-contained task with pointers to the authoritative materia
 - **Task and ID:** the exact ledger task or tracker ticket title/link.
 - **Mission state:** absolute mission directory and ledger path; save assignment-specific files there, outside the implementation worktree.
 - **Done condition:** observable outcome, exact checks, and expected results.
-- **Role and model:** assigned OpenCode agent, requested route, and reasoning variant if configured.
-- **Workflow:** exact SKILL.md paths to read and the part of the method to perform.
+- **Role and model:** role, requested model and reasoning effort where supported.
+- **Workflow:** link any applicable skill and name the relevant step.
 - **Read:** spec, issue, confirmed decisions, relevant Rulings, and repository rules.
-- **Dependencies:** evidence that prerequisites are met; implementation base commit and integration branch.
+- **Dependencies:** verified prerequisites and base revision. For reviews, pin both versions or supply a frozen diff.
 - **May edit:** exact owned files, output path, or worktree. Read-only workers return findings for the orchestrator to save.
 - **Authority:** permitted local actions and any explicitly authorized publication. List material `Needs user:` constraints; a worker inherits no broader authority than the mission.
 - **Return to:** the orchestrator, with the task/session ID used for follow-up.

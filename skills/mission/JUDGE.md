@@ -10,7 +10,7 @@ Judge material changes to architecture, behavior, acceptance criteria, dependenc
 
 ## Review and converge
 
-1. Send a short question, original goal, constraints, evidence and acceptance checks. Withhold your preference. Save the judge’s independent recommendation and session ID.
+1. Send the question, goal, constraints, evidence and acceptance checks. For comparisons pin both inputs so a working tree cannot change the baseline. Withhold your preference. Save the judge’s independent recommendation and session ID.
 2. Show the same judge your proposed decision and rationale. Request a verdict (`accept`, `revise`, `needs_evidence`, `needs_human`) with concrete consequences. Test objections against evidence. Return to the judge only with substantive changes, up to three critique rounds.
 3. Record a provisional, judge-converged ruling only for the exact proposal accepted after checks pass and material objections are resolved. Save evidence, alternatives and what would change the decision. For disagreement or missing evidence, record the open issue and next check. Retry a failed judge call once separately from task retries. If still unavailable, mark the decision unvalidated. Continue independent work.
 
