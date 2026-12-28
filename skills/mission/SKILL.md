@@ -37,10 +37,11 @@ A planning mission ends at the requested artifact. A build ends at a reviewed, t
 ## Round
 
 1. Compare what remains with the Done when checks. Settle uncertainty from evidence and record each decision as a Ruling.
-2. Dispatch all independent ready work concurrently up to capacity, as [Agents](#agents) describes. Refill slots as dependencies clear.
-3. Run the acceptance checks yourself on the integrated result. Tick only verified tasks. Add newly exposed work the objective needs.
-4. When a failure repeats, give the worker the actual failure, challenge the brief, instruction or test, and try a simpler approach on the same cases without weakening the requirements. Log each attempt. After two failed retries, park that approach unless new evidence supports a materially different one, and continue other work.
-5. Update the checkpoint and report verified progress and the next action. In OpenCode, finish the batch before yielding; elsewhere, continue directly.
+2. Before substantial implementation, have one fresh `routine_checks` session challenge the choice against the strongest alternative, and record the result as a Ruling. Reuse it while the choice and its basis hold.
+3. Dispatch all independent ready work concurrently up to capacity, as [Agents](#agents) describes. Refill slots as dependencies clear.
+4. Run the acceptance checks yourself on the integrated result. Tick only verified tasks. Add newly exposed work the objective needs.
+5. When a failure repeats, give the worker the actual failure, challenge the brief, instruction or test, and try a simpler approach on the same cases without weakening the requirements. Log each attempt. After two failed retries, park that approach unless new evidence supports a materially different one, and continue other work.
+6. Update the checkpoint and report verified progress and the next action. In OpenCode, finish the batch before yielding; elsewhere, continue directly.
 
 Ask the user only for missing authority, intent or facts that you cannot recover and that affect the result. Record `Needs user:`, notify once when possible and keep independent work moving. Without `--afk`, bring consequential decisions to the user too.
 
@@ -73,6 +74,8 @@ One coordinator owns the ledger, dispatch and integration. Workers do only their
 
 Save each brief under a stable assignment ID before dispatch, pass the ID to the worker and record the session ID it returns. A brief is self-contained: task and assignment ID, absolute ledger path, done condition with exact checks, role, model and effort, what to read, the verified tasks it depends on and their base revision, the files or worktree it may edit, and its authority, never broader than the mission's. The worker returns changed files and commit or cited findings, commands with observed results, proposed rulings and the model that actually ran. In Rex, name new tabs by task and keep existing names.
 
+Close your own finished helper tabs. At launch, record each helper's Rex session, window and block IDs in its assignment. Close a helper only when its result is saved and its process exited 0 (`rex block call -s SESSION_ID -b BLOCK_ID process` shows `last_exit.exit_code: 0`). Close it by full block ID, scoped to its session: `rex api call -s SESSION_ID block.close '{"block_id":"BLOCK_ID","keep_last":true}'`. Never close the user's tabs, a parent tab or a report tab; when in doubt, leave it open and record why.
+
 Isolate concurrent writes, ports and databases; parallel readers can share a pinned revision. One merger integrates serially: verify each candidate before advancing the integration branch to that exact commit or releasing dependents, and keep failed candidates separate.
 
 Launch forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`); Codex `codex exec --yolo -m <id> --effort <level> "<prompt>" < /dev/null`; OpenCode as [OPENCODE.md](OPENCODE.md#dispatch) describes. Check each worker's actual output, errors and reported model: empty output or a child error is a failure. If delegation is unavailable, say so and work directly. Use other installed skills, such as grilling, to-spec, implement, tdd or code-review, when their method fits a step; read the skill's file first.
@@ -85,7 +88,7 @@ A consequential ruling, or an investigation that needs two models to converge, u
 
 1. Write the question, original request, constraints, evidence and checks to the mission directory, with compared inputs pinned. Withhold your preference.
 2. Write the hashout prompt yourself to a file, with that material in its Context, **Decide by:** unanimous and no **After agreement** line. Your mission authority stands in for hashout's approval step. Run `hashout init --blind --title "<title>" --topic-file <file> --participants 2 --root <mission directory>/hashouts`. If `--blind` is unavailable, leave the ruling pending as `Needs user:` rather than run an unsealed debate.
-3. Record the ruling as pending in the ledger with the hashout file path. Launch both seats concurrently as non-interactive sessions in their configured harnesses, using the launch forms in [Agents](#agents). Tell each seat to read the hashout skill, run the `join:` line with its harness and model, loop until the debate closes, and write only through the hashout script. Record each seat's number, model and session ID as it joins. After an interruption, check `hashout status`; if a seat is lost, start a new debate with both seats.
+3. Record the ruling as pending in the ledger with the hashout file path. Launch both seats concurrently as non-interactive sessions in their configured harnesses, using the launch forms in [Agents](#agents). Tell each seat to read the hashout skill, run the `join:` line with its harness and model, loop until the debate closes, write only through the hashout script, and never read the other seat's sealed opening. Record each seat's number, model and session ID as it joins. After an interruption, check `hashout status`; if a seat is lost, start a new debate with both seats.
 4. The ruling stands only when hashout closes `agreed` and `hashout status` shows both seats present and accepting the latest Outcome. Verify the evidence the Outcome cites before relying on it. A deadlock goes to the user as `Needs user:`. If a seat fails after one retry, or independence cannot be verified, mark the ruling unvalidated. Record the hashout file path, both models and the result in the Ruling.
 
 ## Resume

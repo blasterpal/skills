@@ -14,10 +14,10 @@
       "model": "litellm/claude-sonnet-5-5"
     },
     "mission-judge": {
-      "model": "litellm/gpt-6-astra"
+      "model": "litellm/gpt-6.2-sol"
     },
     "mission-review": {
-      "model": "litellm/gpt-6-astra"
+      "model": "litellm/gpt-6.2-sol"
     },
     "mission-merger": {
       "model": "litellm/gpt-6-luna"
