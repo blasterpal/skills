@@ -28,7 +28,7 @@ no push, publication, or merge into main.
 | Mode | What it does |
 |---|---|
 | `/mission ...` | Works on its own and asks you for consequential decisions |
-| `/mission --afk ...` | Decides routine questions itself, sends consequential ones to two independent judges who must agree through hashout, records every answer, and asks you only for missing authority, intent or facts |
+| `/mission --afk ...` | Decides routine questions itself, sends consequential ones to two independent judges who must agree through hashout (a deadlock comes to you), records every answer, and asks you only for missing authority, intent or facts |
 
 An AFK decision is not your approval. Publication, protected-branch merges, destructive changes and other actions you have not authorized still wait for you. One open question stops only the work that depends on it.
 
@@ -36,7 +36,7 @@ An AFK decision is not your approval. Publication, protected-branch merges, dest
 
 1. The ledger lives in a mission directory outside code checkouts, under `~/hq/missions/` or `$HQ_WORK_HOME/missions/` unless you choose another home. Models per role come from the `mission:` section of that domain's `config/config.yaml`.
 2. `Needs user:` lines are questions waiting for you. `BLOCKED:` means nothing meaningful can advance.
-3. To resume, run `/mission` with the absolute ledger path and the original mode. Mission reconciles live workers and uncertain effects before retrying anything.
+3. To resume, run `/mission` with the absolute ledger path and the original mode. Mission reconciles live workers and uncertain effects before retrying anything. In OpenCode, if a continuation's submission is uncertain, use `--resume-reconciled` in the owning session, as [OPENCODE.md](OPENCODE.md#recover-an-uncertain-continuation) describes.
 4. In OpenCode, a plugin continues the mission when the session goes idle, up to 20 rounds by default (`--max-rounds N` changes it). To stop, interrupt the run and remove `.mission-state.json` from the mission directory. Setup and recovery are in [OPENCODE.md](OPENCODE.md).
 
 The handoff lists outputs, evidence, decisions and who made them, judge results and what still needs you. A passing draft or model agreement does not prove a finished product.

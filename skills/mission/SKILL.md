@@ -22,13 +22,13 @@ The ledger holds, in this order:
 4. **Tasks**: `- [ ] <task>`, ticked only when verified as `- [x] <task> — evidence: <check and revision> → <observed result>`. The last task is `- [ ] Final outcome audit`, ticked as `- [x] Final outcome audit — evidence: <check> → verified`.
 5. **Assignments**: for each, its assignment ID, task, role, model and effort, brief path, worker session ID and status.
 6. **Decisions**: every decision made without the user, as `Ruling: <who or what decided> — <decision> — <evidence> — <what would change it>`. Name the agent, model or judge pair that decided. A ruling stays provisional until the user confirms it.
-7. **Questions and blockers**: `Needs user: <question and what the answer changes>` for each open question, and `BLOCKED: <obstacle and what would unblock it>` only when nothing meaningful can advance. Omit empty lines.
+7. **Questions and blockers**: `Needs user: <question and what the answer changes>` for each open question, and `BLOCKED: <obstacle and what would unblock it>` only when nothing meaningful can advance. Omit empty lines. When one is resolved, rewrite it as `Resolved: <question or blocker> — <answer> — <who answered>`, so the history stays and the plugin no longer reads it as open.
 
-The OpenCode plugin parses the final-audit, `Progress:` and `BLOCKED:` lines exactly as written.
+The OpenCode plugin parses these lines exactly as written, at the start of a line and outside code fences. It counts the mission done only when every task line is ticked with evidence and the final audit line matches.
 
 ## Start
 
-1. Resume the recorded mission directory, or create one and write the ledger.
+1. Resume the recorded mission directory, or create one and write the ledger. Record the domain in the Objective so a restart reads the same config.
 2. Read the `mission:` section of the domain's `config/config.yaml` for each role's model and effort per harness: `$HQ_WORK_HOME/config/config.yaml` for missions under `$HQ_WORK_HOME/missions`, `~/hq/config/config.yaml` for `~/hq/missions`. If a role or harness is missing, choose a capable model and record the choice.
 3. In OpenCode, create the mission state file as [OPENCODE.md](OPENCODE.md#mission-state) describes. Claude Code and Codex continue within the active turn and need a restart command after an interruption.
 
@@ -66,16 +66,16 @@ One coordinator owns the ledger, dispatch and integration. Workers do only their
 | `consequential_rulings` | Judge, adversarial architecture review, important judgment calls |
 
 1. The `coordination` and `architecture` models do not do small or mechanical work. Hand it to the `small_work` tier.
-2. Keep the coordinator's context small. Reading logs, traces, large diffs and evidence files is `small_work`; those workers return short results with file and line references. When the coordinator's context passes about 60%, it updates the checkpoint and restarts from the ledger instead of running into auto-compact. Record each restart.
+2. Keep the coordinator's context small. Reading logs, traces, large diffs and evidence files is `small_work`; those workers return short results with file and line references. When the coordinator's context passes about 60%, it updates the checkpoint and restarts from the ledger instead of running into auto-compact. Record each restart. In OpenCode the plugin binds the mission to one owning session, so write the checkpoint and continue in that session.
 3. A consequential ruling gets two independent judges from different model families, who converge through hashout as [Judges](#judges) describes.
 4. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
 5. Record the model and effort of each assignment in the ledger. An explicit model choice from the user for an assignment overrides the config.
 
-Save each brief under a stable assignment ID before dispatch, pass the ID to the worker and record the session ID it returns. A brief is self-contained: task and assignment ID, absolute ledger path, done condition with exact checks, role, model and effort, what to read, base revision, the files or worktree it may edit, and its authority, never broader than the mission's. The worker returns changed files and commit or cited findings, commands with observed results, proposed rulings and the model that actually ran. In Rex, name new tabs by task and keep existing names.
+Save each brief under a stable assignment ID before dispatch, pass the ID to the worker and record the session ID it returns. A brief is self-contained: task and assignment ID, absolute ledger path, done condition with exact checks, role, model and effort, what to read, the verified tasks it depends on and their base revision, the files or worktree it may edit, and its authority, never broader than the mission's. The worker returns changed files and commit or cited findings, commands with observed results, proposed rulings and the model that actually ran. In Rex, name new tabs by task and keep existing names.
 
 Isolate concurrent writes, ports and databases; parallel readers can share a pinned revision. One merger integrates serially: verify each candidate before advancing the integration branch to that exact commit or releasing dependents, and keep failed candidates separate.
 
-Launch forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`); Codex `codex --yolo -m <id> -c model_reasoning_effort=<level>`; OpenCode as [OPENCODE.md](OPENCODE.md#dispatch) describes. Check each worker's actual output, errors and reported model: empty output or a child error is a failure. If delegation is unavailable, say so and work directly. Use other installed skills, such as grilling, to-spec, implement, tdd or code-review, when their method fits a step; read the skill's file first.
+Launch forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`); Codex `codex exec --yolo -m <id> --effort <level> "<prompt>" < /dev/null`; OpenCode as [OPENCODE.md](OPENCODE.md#dispatch) describes. Check each worker's actual output, errors and reported model: empty output or a child error is a failure. If delegation is unavailable, say so and work directly. Use other installed skills, such as grilling, to-spec, implement, tdd or code-review, when their method fits a step; read the skill's file first.
 
 ## Judges
 
@@ -84,13 +84,13 @@ A routine check gets one fresh `routine_checks` session that returns a verdict: 
 A consequential ruling, or an investigation that needs two models to converge, uses the [hashout](../hashout/SKILL.md) skill with two seats: the two `consequential_rulings` judges from the domain config, which come from different model families. If the config names no pair, choose two permitted models from different families and record them.
 
 1. Write the question, original request, constraints, evidence and checks to the mission directory, with compared inputs pinned. Withhold your preference.
-2. Write the hashout prompt yourself with that material in its Context, **Decide by:** unanimous and no **After agreement** line. Your mission authority stands in for hashout's approval step.
-3. Run `hashout init --blind --root <mission directory>/hashouts`; the sealed opening round keeps each judge's first position independent. Launch each judge as a seat in its configured harness with the `join:` line.
-4. The ruling stands only when both seats accept the same Outcome and hashout closes `agreed`. A deadlock goes to the user as `Needs user:`. If a seat fails after one retry, or independence cannot be verified, mark the ruling unvalidated. Record the hashout file path, both models and the result in the Ruling.
+2. Write the hashout prompt yourself to a file, with that material in its Context, **Decide by:** unanimous and no **After agreement** line. Your mission authority stands in for hashout's approval step. Run `hashout init --blind --title "<title>" --topic-file <file> --participants 2 --root <mission directory>/hashouts`. If `--blind` is unavailable, leave the ruling pending as `Needs user:` rather than run an unsealed debate.
+3. Record the ruling as pending in the ledger with the hashout file path. Launch both seats concurrently as non-interactive sessions in their configured harnesses, using the launch forms in [Agents](#agents). Tell each seat to read the hashout skill, run the `join:` line with its harness and model, loop until the debate closes, and write only through the hashout script. Record each seat's number, model and session ID as it joins. After an interruption, check `hashout status`; if a seat is lost, start a new debate with both seats.
+4. The ruling stands only when hashout closes `agreed` and `hashout status` shows both seats present and accepting the latest Outcome. Verify the evidence the Outcome cites before relying on it. A deadlock goes to the user as `Needs user:`. If a seat fails after one retry, or independence cannot be verified, mark the ruling unvalidated. Record the hashout file path, both models and the result in the Ruling.
 
 ## Resume
 
-After compaction, interruption, a coordinator restart or a new day, read the checkpoint, objective and relevant evidence. Check live workers, branches, pending approvals and actual external outcomes before repeating work, and reconcile missing session IDs against live work before relaunching. Never retry a possibly completed external action until it is reconciled. Keep decisions and retry counts. Give the user a restart command with the absolute ledger path and the original mode.
+After compaction, interruption, a coordinator restart or a new day, read the checkpoint, objective and relevant evidence. Check live workers, branches, pending approvals and actual external outcomes before repeating work, and reconcile missing session IDs against live work before relaunching. Reuse verified results only when their inputs and base revision are unchanged; recheck the rest before releasing dependent work. Never retry a possibly completed external action until it is reconciled. Keep decisions and retry counts. Give the user a restart command with the absolute ledger path and the original mode.
 
 ## Exit
 

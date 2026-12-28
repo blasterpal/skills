@@ -22,11 +22,13 @@ This skill's `opencode/` directory holds the agents, plugin, plugin tests, optio
 3. Optional: put `opencode/mission-budget.json` and `opencode/mission-deep.json` in `~/.config/opencode/profiles/`, adjust their model IDs, and link `opencode/oc-mission` onto your PATH. `oc-mission` uses the budget profile; `oc-mission --profile deep` the stronger one. Profiles only supply defaults.
 4. Restart OpenCode from the project directory and run `/mission help`.
 
+Select the `coordination` model from the domain's `mission:` config before running `/mission`: the plugin pins the model that started the mission for every later round.
+
 Restart OpenCode after changing agents or the plugin. Keep a persistent TUI or server session for unattended work; one-shot `opencode run` is not a mission host.
 
 ## Mission state
 
-After resolving the ledger, the coordinator writes `<mission directory>/.mission-state.json` with the absolute ledger path in `ledger`, `max_rounds` (default 20) and `mode: afk` when requested, and symlinks it from the launch directory where permitted. Check that no other session owns it first, and keep existing session and model bindings; the plugin binds missing ones.
+After resolving the ledger, the coordinator writes `<mission directory>/.mission-state.json` with the absolute ledger path in `ledger`, `max_rounds` (the `--max-rounds N` value, default 20; the plugin reads only this field) and `mode: afk` when requested, and symlinks it from the launch directory where permitted. Check that no other session owns it first, and keep existing session and model bindings; the plugin binds missing ones.
 
 Only the owning root session resumes the mission. The plugin keeps its coordinator model, serializes rounds, and persists round and stall counts across restarts. It stops at the round cap, after two rounds with no new `Progress:` evidence, on a real `BLOCKED:` line, or when the final audit is ticked. Removing the state file stops continuation.
 
@@ -36,7 +38,7 @@ Use the `task` tool with `subagent_type` (a `mission-*` agent), a self-contained
 
 1. Stay in the launching environment's providers and credentials. List IDs with `opencode models`, and never borrow another environment's routes. A model in the catalog can still be blocked by provider policy.
 2. Validate route IDs before dispatch: the pinned plugin does not reliably reject a malformed one.
-3. For a routine check, use `mission-judge` with an explicit model from a different family than the work it checks; `model: inherit` does not prove independence. `mission-judge` cannot run shell commands, so launch the two hashout seats for a consequential ruling as separate CLI sessions in their configured harnesses.
+3. For a routine check, use `mission-judge` in a fresh child with the `routine_checks` model. `mission-judge` cannot run shell commands, so the coordinator launches the two hashout seats for a consequential ruling itself, as the Judges section of SKILL.md describes.
 4. Record task ID, role, requested and actual model. Empty output, a child API error or a mismatched model is a failure even when the task says completed; inspect it with `opencode export <task_id>`.
 
 Agent permissions limit tools; they are not an OS sandbox. Research, judge and review agents are read-only. Subagent depth is one.
