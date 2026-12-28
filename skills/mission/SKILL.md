@@ -48,6 +48,7 @@ The coordinator uses whichever harness the mission runs in. Command forms: Claud
 1. Opus and Sol do not do smaller code work. Hand it to the Sonnet or Terra tier.
 2. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
 3. Record the model and effort of each assignment in the ledger.
+4. Keep the coordinator's context small. It dispatches, decides and keeps the ledger. It does not read logs, traces, large diffs or evidence files itself. That reading is mechanical work for the Sonnet or Terra tier, and those workers return short results with file and line references. When the coordinator's context passes about 60%, it updates the ledger checkpoint and restarts from the ledger, instead of running into auto-compact. Record each restart in the ledger.
 
 In OpenCode follow [MODEL_ROUTING.md](MODEL_ROUTING.md) for dispatch. Inspect actual outputs, errors and reported models. If delegation is unavailable, say so and proceed directly where possible.
 
