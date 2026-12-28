@@ -16,6 +16,7 @@ Run only on explicit invocation. For `help`, `--help` or `-h` alone, explain [HE
 2. Resume the recorded mission directory when available. For new work use the user's chosen home or established domain default. If neither is clear, ask once before dispatch, suggesting `~/hq/missions/` for personal work or `$HQ_WORK_HOME/missions/` for work. Create a unique `<date>-<topic>/` outside code checkouts. For legacy checkout-local state agree on an external home, move it and leave a pointer. Respect workspace rules, including no Git in synced domains.
 3. Keep one authoritative `ledger.md` and a concise `result.md` there. Record absolute paths, sources, scope, checks, dependencies, environment, models and decisions. Use `- [ ] <task>` including a final outcome audit. Link canonical requirements. Store worker briefs, reports, judge findings and evidence beside the ledger. Keep code in its repository.
 4. In OpenCode use the mission primary agent and [OPENCODE.md](OPENCODE.md). Create shared `.mission-state.json` with the absolute ledger path in `ledger`, `max_rounds` (default 20) and `mode: afk` when requested. Symlink it from the launch root where permitted. Check ownership first. Preserve existing session and model bindings. Let the plugin bind missing IDs. Codex and Claude Code continue within the active turn and require resumption after interruption.
+5. Read the `mission:` section of the domain's `config/config.yaml` for the model and effort per role and harness. The domain is the one holding the mission home: `$HQ_WORK_HOME/missions` is work (`$HQ_WORK_HOME/config/config.yaml`), `~/hq/missions` is personal (`~/hq/config/config.yaml`). If the section lacks a role or harness, choose a capable model for it and record the choice.
 
 ## Resume
 
@@ -33,22 +34,23 @@ If Mission itself caused a repeatable failure, test a simpler method against the
 
 ## Delegation
 
-Use any configured vendor permitted for the data and budget. Start every mission with these default models, without asking. An explicit model choice from the user for an assignment overrides the table.
+Use any configured vendor permitted for the data and budget. Take the model and effort for each role from the config read at Start. An explicit model choice from the user for an assignment overrides it.
 
-| Role | Claude Code | Codex |
-|---|---|---|
-| Coordination: the mission coordinator, dispatch, ledger | Opus 5.5 (`claude-opus-5-5`), high effort | Sol (`gpt-6.2-sol`), high reasoning |
-| Architecture and hard engineering | Opus 5.5, high effort | Sol, xhigh reasoning |
-| Discrete coding and mechanical work: small, well-specified edits, test runs, log and evidence collection, scoring scripts | Sonnet 5.5 (`claude-sonnet-5-5`), high effort | Terra (`gpt-6.1-terra`), high reasoning |
-| Routine checks: validation, sanity checks | A fresh Opus 5.5 session, xhigh | — |
-| Consequential rulings: judge, adversarial architecture review, important judgment calls | Opus 5.5 xhigh and Sol xhigh, both, independently | The same pair |
+| Role | Work |
+|---|---|
+| `coordination` | The mission coordinator: dispatch, decisions, ledger |
+| `architecture` | Architecture and hard engineering |
+| `small_work` | Discrete coding and mechanical work: small, well-specified edits, test runs, log and evidence collection, scoring scripts |
+| `routine_checks` | Validation and sanity checks, in a fresh session |
+| `consequential_rulings` | Judge, adversarial architecture review, important judgment calls |
 
-The coordinator uses whichever harness the mission runs in. Command forms: Claude Code `--model claude-sonnet-5-5 --effort high` (Agent tool `model: sonnet`, effort `high`); Codex `codex --yolo -m gpt-6.2-sol -c model_reasoning_effort=xhigh` (swap the model ID and level per row).
+1. The `coordination` and `architecture` models do not do small or mechanical work. Hand it to the `small_work` tier.
+2. Keep the coordinator's context small. It dispatches, decides and keeps the ledger. Reading logs, traces, large diffs and evidence files is mechanical work: `small_work` workers do it and return short results with file and line references. When the coordinator's context passes about 60%, it updates the ledger checkpoint and restarts from the ledger, instead of running into auto-compact. Record each restart in the ledger.
+3. A consequential ruling gets two independent judges from different model families. See [JUDGE.md](JUDGE.md).
+4. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
+5. Record the model and effort of each assignment in the ledger.
 
-1. Opus and Sol do not do smaller code work. Hand it to the Sonnet or Terra tier.
-2. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
-3. Record the model and effort of each assignment in the ledger.
-4. Keep the coordinator's context small. It dispatches, decides and keeps the ledger. It does not read logs, traces, large diffs or evidence files itself. That reading is mechanical work for the Sonnet or Terra tier, and those workers return short results with file and line references. When the coordinator's context passes about 60%, it updates the ledger checkpoint and restarts from the ledger, instead of running into auto-compact. Record each restart in the ledger.
+Command forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`, effort `<level>`); Codex `codex --yolo -m <id> -c model_reasoning_effort=<level>`.
 
 In OpenCode follow [MODEL_ROUTING.md](MODEL_ROUTING.md) for dispatch. Inspect actual outputs, errors and reported models. If delegation is unavailable, say so and proceed directly where possible.
 

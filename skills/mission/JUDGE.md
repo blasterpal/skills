@@ -1,6 +1,6 @@
 # Independent AFK decision review
 
-Use the models in the [Delegation table](SKILL.md#delegation). A consequential ruling gets two independent judges, a fresh Opus 5.5 xhigh session and Sol xhigh, which also gives a different model family. A routine check gets one fresh Opus 5.5 xhigh session. Give each judge a fresh read-only context. In OpenCode use `mission-judge` with [explicit routing](MODEL_ROUTING.md). Else use the available agent or CLI. Record requested and actual model when available. If independence cannot be verified, mark the judgment unvalidated.
+Take models from the `routine_checks` and `consequential_rulings` roles in the [Delegation table](SKILL.md#delegation). A consequential ruling gets two independent judges from different model families. A routine check gets one fresh session. Give each judge a fresh read-only context. In OpenCode use `mission-judge` with [explicit routing](MODEL_ROUTING.md). Else use the available agent or CLI. Record requested and actual model when available. If independence cannot be verified, mark the judgment unvalidated.
 
 The judge has read-only tools, no worker delegation, and no authority over the ledger, tracker, or integration branch. The orchestrator persists its reports and verifies its factual claims. Permission settings reduce tool access; they are not an OS sandbox.
 

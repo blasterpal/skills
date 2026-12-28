@@ -2,7 +2,7 @@
 
 `opencode-task-model@1.3.1` replaces the native `task` tool with one accepting `model`, `reasoning`, and `background`. Use named mission roles for their instructions/permissions and select models separately. Multiple foreground task calls can execute concurrently; background mode in this release is read-only.
 
-Default models by role are in the [Delegation table](SKILL.md#delegation). This file covers only OpenCode mechanics.
+Models by role come from the domain config, as described in [Delegation](SKILL.md#delegation). This file covers only OpenCode mechanics.
 
 ## Resolve the model
 
@@ -11,7 +11,7 @@ Default models by role are in the [Delegation table](SKILL.md#delegation). This 
 3. For independent judging, choose an explicit different model, preferably a different family, from enabled providers. Pass the same model when resuming the judge task. A role without a configured model simply inherits; that is not evidence of independence. If no permitted independent model can be established, record the limitation and continue independent work rather than claiming convergence.
 4. For an open-weight-only request, require published weights and an available approved endpoint. Check the active environment’s actual provider allowlist; a separate work environment may not permit the same providers as a personal one. Do not borrow personal routes or credentials for work. If the requirement cannot be met in that environment, record the exact missing route. Do not broaden provider allowlists to make a model work.
 
-An example synthetic connection check used `openrouter/deepseek/deepseek-v4.1-flash` and `openrouter/moonshotai/kimi-k3` as distinct working task routes. This is connection evidence, not a task-quality benchmark or a permanent eligibility guarantee. Recheck on failure. A model can be blocked by account provider policy even when present in the catalog; listing a model in the catalog alone does not prove an eligible endpoint.
+A model can be blocked by account provider policy even when present in the catalog; listing a model in the catalog alone does not prove an eligible endpoint.
 
 ## Dispatch and inspect
 
