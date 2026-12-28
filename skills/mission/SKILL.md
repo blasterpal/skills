@@ -37,7 +37,7 @@ Use any configured vendor permitted for the data and budget. Start every mission
 
 | Role | Claude Code | Codex |
 |---|---|---|
-| Coordinator, hard engineering, consequential implementation | Opus 5.5 (`claude-opus-5-5`), high effort | Sol (`gpt-6.2-sol`), only when the user asks for a second provider |
+| Coordinator, hard engineering, consequential implementation | Opus 5.5 (`claude-opus-5-5`), high effort | Sol (`gpt-6.2-sol`) at xhigh reasoning (`codex --yolo -m gpt-6.2-sol -c model_reasoning_effort=xhigh`) for orchestration and architecture; Sol coordinates a Codex mission |
 | Discrete coding and mechanical work: small, well-specified edits, test runs, log and evidence collection, scoring scripts | Sonnet 5.5 at high effort (Agent tool `model: sonnet`, effort `high`; CLI `--model claude-sonnet-5-5 --effort high`) | Terra (`gpt-6.1-terra`) at high reasoning (`-c model_reasoning_effort=high`) |
 | Independent checks: validation, adversarial review, judge, important judgment calls | A fresh Opus 5.5 session at xhigh, separate from the one that did the work | Sol (`gpt-6.2-sol`) at xhigh, sparingly, as a second provider |
 
