@@ -1,40 +1,61 @@
 ---
 name: mission
-description: Explicit /mission command only. Pursue a verified outcome across sessions with parallel workers and independent AFK judgment.
+description: Explicit /mission command only. Keep several agents working toward one verified outcome across sessions, from a shared ledger that records progress, questions, blockers and every AFK decision.
 disable-model-invocation: true
 ---
 
 # /mission
 
-Keep working toward the user's outcome until you verify it or nothing authorized can advance. A finished task list alone proves nothing. Respect a pause, cancellation or change of direction immediately.
+Coordinate agents toward the user's outcome, round after round and session after session, until the **Done when** checks pass or nothing authorized can advance. A finished task list alone proves nothing. Respect a pause, cancellation or change of direction immediately.
 
-Run only on explicit invocation. For `help`, `--help` or `-h` alone, explain [HELP.md](HELP.md) and return without starting, resuming or changing anything. Accept an objective, brief or ledger path. Recover missing context from the session before asking. For `--afk`, also read [AFK.md](AFK.md). Both modes use the same loop.
+Accept an objective, brief or ledger path, and recover missing context from the session before asking. For `help`, `--help` or `-h` alone, explain [HELP.md](HELP.md) and change nothing. `--afk` adds the [AFK rules](#afk); everything else is the same in both modes.
+
+## Ledger
+
+One `ledger.md` per mission holds everything an agent needs to resume. Keep it in a unique `<date>-<topic>/` directory outside code checkouts: the user's chosen home, else `~/hq/missions/` for personal work or `$HQ_WORK_HOME/missions/` for work. Ask once before dispatch if the domain is unclear. Run no Git in synced domains. Store briefs, worker reports, judge findings and evidence beside the ledger; code stays in its repository.
+
+The ledger holds, in this order:
+
+1. **Checkpoint**: one block at the top, rewritten after each material result and before yielding. It names verified state, active assignments, open questions, failed attempts and the next concrete action. When evidence advances without finishing a task, add `Progress: <new evidence pointer>`.
+2. **Objective**: the user's request, examples, constraints and granted authority. Link source briefs; never overwrite them.
+3. **Done when**: the acceptance checks, frozen at start. Fix a faulty check only in a way that keeps the user's criteria.
+4. **Tasks**: `- [ ] <task>`, ticked only when verified as `- [x] <task> — evidence: <check and revision> → <observed result>`. The last task is `- [ ] Final outcome audit`, ticked as `- [x] Final outcome audit — evidence: <check> → verified`.
+5. **Assignments**: for each, its assignment ID, task, role, model and effort, brief path, worker session ID and status.
+6. **Decisions**: every decision made without the user, as `Ruling: <who or what decided> — <decision> — <evidence> — <what would change it>`. Name the agent, model or judge pair that decided. A ruling stays provisional until the user confirms it.
+7. **Questions and blockers**: `Needs user: <question and what the answer changes>` for each open question, and `BLOCKED: <obstacle and what would unblock it>` only when nothing meaningful can advance. Omit empty lines.
+
+The OpenCode plugin parses the final-audit, `Progress:` and `BLOCKED:` lines exactly as written.
 
 ## Start
 
-1. Identify the requested result, original examples, constraints, permissions and **Done when** checks. Freeze these checks in the ledger. Preserve the user's criteria when fixing a faulty measurement. Preserve source briefs. Planning ends with the requested artifact. A build normally ends with a reviewed, tested local integration and handoff. Pushes, publication, messages, protected-branch merges, secrets and destructive actions require existing authorization.
-2. Resume the recorded mission directory when available. For new work use the user's chosen home or established domain default. If neither is clear, ask once before dispatch, suggesting `~/hq/missions/` for personal work or `$HQ_WORK_HOME/missions/` for work. Create a unique `<date>-<topic>/` outside code checkouts. For legacy checkout-local state agree on an external home, move it and leave a pointer. Respect workspace rules, including no Git in synced domains.
-3. Keep one authoritative `ledger.md` and a concise `result.md` there. Record absolute paths, sources, scope, checks, dependencies, environment, models and decisions. Use `- [ ] <task>` including a final outcome audit. Link canonical requirements. Store worker briefs, reports, judge findings and evidence beside the ledger. Keep code in its repository.
-4. In OpenCode use the mission primary agent and [OPENCODE.md](OPENCODE.md). Create shared `.mission-state.json` with the absolute ledger path in `ledger`, `max_rounds` (default 20) and `mode: afk` when requested. Symlink it from the launch root where permitted. Check ownership first. Preserve existing session and model bindings. Let the plugin bind missing IDs. Codex and Claude Code continue within the active turn and require resumption after interruption.
-5. Read the `mission:` section of the domain's `config/config.yaml` for the model and effort per role and harness. The domain is the one holding the mission home: `$HQ_WORK_HOME/missions` is work (`$HQ_WORK_HOME/config/config.yaml`), `~/hq/missions` is personal (`~/hq/config/config.yaml`). If the section lacks a role or harness, choose a capable model for it and record the choice.
+1. Resume the recorded mission directory, or create one and write the ledger.
+2. Read the `mission:` section of the domain's `config/config.yaml` for each role's model and effort per harness: `$HQ_WORK_HOME/config/config.yaml` for missions under `$HQ_WORK_HOME/missions`, `~/hq/config/config.yaml` for `~/hq/missions`. If a role or harness is missing, choose a capable model and record the choice.
+3. In OpenCode, create the mission state file as [OPENCODE.md](OPENCODE.md#mission-state) describes. Claude Code and Codex continue within the active turn and need a restart command after an interruption.
 
-## Resume
-
-After compaction, interruption or a new day, read the checkpoint at the top of the ledger, original objective and relevant evidence. Check live workers, branches, pending approvals and actual external outcomes before repeating work. Reuse verified results unless their inputs changed. Never retry a possibly completed external action until reconciled. Preserve decisions and retry counts. Give the user a restart command with the absolute ledger path and original mode at handoff.
+A planning mission ends at the requested artifact. A build ends at a reviewed, tested local integration and a handoff. Pushes, publication, messages, protected-branch merges, secrets and destructive actions need authorization the user already gave.
 
 ## Round
 
-1. Check what remains against the original outcome. Resolve uncertainty from evidence first. Make routine choices directly. Record `Ruling: <who chose what> — <evidence> — <what would change it>`. A coordinator’s hypothesis stays provisional when forwarded. Ask only for missing authority, intent or facts you cannot recover that affect the result. Record `Needs user:`, notify the user once when possible and keep independent work moving.
-2. Start all independent useful work concurrently up to available capacity. Refill slots as dependencies clear. Follow [Delegation](#delegation). Use [Matt Pocock's skills](MATT.md) when their methods help. Skip unnecessary phases.
-3. Run acceptance checks yourself on the integrated result. If a failure repeats or outcomes stall, compare the request with observed effects. Challenge the brief, instructions and test. Try a simpler approach on the same cases without weakening requirements. In AFK use [JUDGE.md](JUDGE.md). Give workers the actual failure. Log attempts across restarts. After two failed retries, continue only if new evidence supports a materially different test. Otherwise park that approach and continue independent work.
-4. Mark only verified work `- [x] <task> — evidence: <check and revision> → <observed result>`. Add newly exposed work needed for the objective. After each material result and before yielding, update the single checkpoint at the top of the ledger with verified state, active assignments, pending decisions, failed attempts and the next concrete action. Keep the audit open until the outcome holds. In OpenCode follow the [ledger format](OPENCODE.md#ledger-format).
-5. Report verified progress and next action. In OpenCode finish or safely stop the batch before yielding for idle continuation. Else continue directly. Check active workers before declaring `BLOCKED: <obstacle and what would unblock it>` only when nothing meaningful can advance. Omit empty blocker lines.
+1. Compare what remains with the Done when checks. Settle uncertainty from evidence and record each decision as a Ruling.
+2. Dispatch all independent ready work concurrently up to capacity, as [Agents](#agents) describes. Refill slots as dependencies clear.
+3. Run the acceptance checks yourself on the integrated result. Tick only verified tasks. Add newly exposed work the objective needs.
+4. When a failure repeats, give the worker the actual failure, challenge the brief, instruction or test, and try a simpler approach on the same cases without weakening the requirements. Log each attempt. After two failed retries, park that approach unless new evidence supports a materially different one, and continue other work.
+5. Update the checkpoint and report verified progress and the next action. In OpenCode, finish the batch before yielding; elsewhere, continue directly.
 
-If Mission itself caused a repeatable failure, test a simpler method against the same outcome and an unaffected case. Prefer removing conflicting instructions. Keep improvements local to the run unless the user authorized changing the skill. For permanent changes, verify the shared Git source, commit the tested change separately and record the revision for recovery.
+Ask the user only for missing authority, intent or facts that you cannot recover and that affect the result. Record `Needs user:`, notify once when possible and keep independent work moving. Without `--afk`, bring consequential decisions to the user too.
 
-## Delegation
+## AFK
 
-Use any configured vendor permitted for the data and budget. Take the model and effort for each role from the config read at Start. An explicit model choice from the user for an assignment overrides it.
+With `--afk` the user is away. Keep going without them:
+
+1. Decide routine questions yourself from evidence, and record each automatic answer as a Ruling naming who decided.
+2. Send consequential decisions to two [judges](#judges): material changes to architecture, behavior, acceptance checks, dependencies or shared plans, and any decision behind a stalled outcome.
+3. Stop and ask only for missing authority, intent or facts. Keep all other work moving.
+4. Take only actions the user already authorized. A ruling or judge agreement never adds authority or spending. At handoff, mark provisional designs as drafts.
+
+## Agents
+
+One coordinator owns the ledger, dispatch and integration. Workers do only their assignment; they never edit the ledger or start another Mission.
 
 | Role | Work |
 |---|---|
@@ -45,19 +66,32 @@ Use any configured vendor permitted for the data and budget. Take the model and 
 | `consequential_rulings` | Judge, adversarial architecture review, important judgment calls |
 
 1. The `coordination` and `architecture` models do not do small or mechanical work. Hand it to the `small_work` tier.
-2. Keep the coordinator's context small. It dispatches, decides and keeps the ledger. Reading logs, traces, large diffs and evidence files is mechanical work: `small_work` workers do it and return short results with file and line references. When the coordinator's context passes about 60%, it updates the ledger checkpoint and restarts from the ledger, instead of running into auto-compact. Record each restart in the ledger.
-3. A consequential ruling gets two independent judges from different model families. See [JUDGE.md](JUDGE.md).
+2. Keep the coordinator's context small. Reading logs, traces, large diffs and evidence files is `small_work`; those workers return short results with file and line references. When the coordinator's context passes about 60%, it updates the checkpoint and restarts from the ledger instead of running into auto-compact. Record each restart.
+3. A consequential ruling gets two independent judges from different model families, who converge through hashout as [Judges](#judges) describes.
 4. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
-5. Record the model and effort of each assignment in the ledger.
+5. Record the model and effort of each assignment in the ledger. An explicit model choice from the user for an assignment overrides the config.
 
-Command forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`, effort `<level>`); Codex `codex --yolo -m <id> -c model_reasoning_effort=<level>`.
+Save each brief under a stable assignment ID before dispatch, pass the ID to the worker and record the session ID it returns. A brief is self-contained: task and assignment ID, absolute ledger path, done condition with exact checks, role, model and effort, what to read, base revision, the files or worktree it may edit, and its authority, never broader than the mission's. The worker returns changed files and commit or cited findings, commands with observed results, proposed rulings and the model that actually ran. In Rex, name new tabs by task and keep existing names.
 
-In OpenCode follow [MODEL_ROUTING.md](MODEL_ROUTING.md) for dispatch. Inspect actual outputs, errors and reported models. If delegation is unavailable, say so and proceed directly where possible.
+Isolate concurrent writes, ports and databases; parallel readers can share a pinned revision. One merger integrates serially: verify each candidate before advancing the integration branch to that exact commit or releasing dependents, and keep failed candidates separate.
 
-One coordinator owns the ledger and dispatch. Save each [brief](BRIEF.md) under a stable assignment ID before dispatch. Pass that ID to the worker and record the returned session ID. Reconcile missing IDs against live work before relaunching. Workers never launch Mission loops. Isolate concurrent writes, ports and databases. Parallel readers can share a pinned revision. Serialize integration through one merger. Verify each isolated candidate before advancing the integration branch to that exact commit or releasing dependents. Leave failed candidates separate.
+Launch forms: Claude Code `--model <id> --effort <level>` (Agent tool `model: <alias>`); Codex `codex --yolo -m <id> -c model_reasoning_effort=<level>`; OpenCode as [OPENCODE.md](OPENCODE.md#dispatch) describes. Check each worker's actual output, errors and reported model: empty output or a child error is a failure. If delegation is unavailable, say so and work directly. Use other installed skills, such as grilling, to-spec, implement, tdd or code-review, when their method fits a step; read the skill's file first.
+
+## Judges
+
+A routine check gets one fresh `routine_checks` session that returns a verdict: `accept`, `revise`, `needs_evidence` or `needs_human`.
+
+A consequential ruling, or an investigation that needs two models to converge, uses the [hashout](../hashout/SKILL.md) skill with two seats: the two `consequential_rulings` judges from the domain config, which come from different model families. If the config names no pair, choose two permitted models from different families and record them.
+
+1. Write the question, original request, constraints, evidence and checks to the mission directory, with compared inputs pinned. Withhold your preference.
+2. Write the hashout prompt yourself with that material in its Context, **Decide by:** unanimous and no **After agreement** line. Your mission authority stands in for hashout's approval step.
+3. Run `hashout init --blind --root <mission directory>/hashouts`; the sealed opening round keeps each judge's first position independent. Launch each judge as a seat in its configured harness with the `join:` line.
+4. The ruling stands only when both seats accept the same Outcome and hashout closes `agreed`. A deadlock goes to the user as `Needs user:`. If a seat fails after one retry, or independence cannot be verified, mark the ruling unvalidated. Record the hashout file path, both models and the result in the Ruling.
+
+## Resume
+
+After compaction, interruption, a coordinator restart or a new day, read the checkpoint, objective and relevant evidence. Check live workers, branches, pending approvals and actual external outcomes before repeating work, and reconcile missing session IDs against live work before relaunching. Never retry a possibly completed external action until it is reconciled. Keep decisions and retry counts. Give the user a restart command with the absolute ledger path and the original mode.
 
 ## Exit
 
-Audit each outcome against the original request and observed evidence, including failed attempts. Have an independent reviewer challenge consequential claims against the frozen checks. Fix gaps while authorized. Show what is drafted, tested, integrated, published or merged and what remains uncertain. Report decisions, judge findings, unresolved approvals, evidence and restart details. Notify when available.
-
-On verified completion or a genuine block, remove only this run's owned shared state file. Keep the ledger and results. A runtime cap, idle stop or interruption leaves resumable work and never proves completion.
+Audit each Done when check against observed evidence, including failed attempts, and have an independent reviewer challenge consequential claims. Report what is drafted, tested, integrated, published or merged; every Ruling and who made it; open questions; evidence; and the restart command. Then tick the final audit. On verified completion or a genuine block, remove only this run's own `.mission-state.json` and keep the ledger. A round cap, idle stop or interruption never proves completion.

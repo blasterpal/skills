@@ -4,7 +4,6 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const skill = fileURLToPath(new URL("../SKILL.md", import.meta.url));
-const afkSkill = path.join(path.dirname(skill), "AFK.md");
 const helpFile = path.join(path.dirname(skill), "HELP.md");
 const helpSessions = new Set();
 const idleQueues = new Map();
@@ -218,7 +217,7 @@ export const MissionLoopPlugin = async ({ client, directory }) => {
       if (snapshot === null || !await sameLoop(file, snapshot)) return;
       if (command === claim) command = undefined;
       const continuation = loop.mode === "afk"
-        ? `Continue /mission --afk using ${loop.ledger}. Follow ${afkSkill} § Round. Resume any claimed batch before dispatching new work. Complete one ready batch, await its workers, verify the results, and update the ledger before yielding. Keep AFK decisions provisional and use the configured judge; do not turn them into human approval.`
+        ? `Continue /mission --afk using ${loop.ledger}. Follow ${skill} § Round and § AFK. Resume any claimed batch before dispatching new work. Complete one ready batch, await its workers, verify the results, and update the ledger before yielding. Keep AFK decisions provisional and use the configured judge; do not turn them into human approval.`
         : `Continue /mission using ${loop.ledger}. Follow ${skill} § Round. Resume any claimed batch before dispatching new work. Complete one ready batch, await its workers, verify the results, and update the ledger before yielding.`;
       const ledgerInstructions = ' Record new evidence as "Progress: <new evidence pointer>". When the final audit passes, write "- [x] Final outcome audit — evidence: <check> → verified".';
       try {
