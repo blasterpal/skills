@@ -2,6 +2,8 @@
 
 `opencode-task-model@1.3.1` replaces the native `task` tool with one accepting `model`, `reasoning`, and `background`. Use named mission roles for their instructions/permissions and select models separately. Multiple foreground task calls can execute concurrently; background mode in this release is read-only.
 
+Default models by role are in the [Delegation table](SKILL.md#delegation). This file covers only OpenCode mechanics.
+
 ## Resolve the model
 
 1. Stay inside the launching environment. `oc-me` and `oc-work` select distinct credentials, provider allowlists and session stores. Inspect available IDs with `opencode models` in that inherited environment; avoid printing raw resolved configuration or credentials.

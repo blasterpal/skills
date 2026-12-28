@@ -33,7 +33,19 @@ If Mission itself caused a repeatable failure, test a simpler method against the
 
 ## Delegation
 
-Use any configured vendor permitted for the data and budget. Honor explicit model choices. Choose capable models for consequential decisions and fit workers to their tasks. In OpenCode follow [MODEL_ROUTING.md](MODEL_ROUTING.md). Inspect actual outputs, errors and reported models. If delegation is unavailable, say so and proceed directly where possible.
+Use any configured vendor permitted for the data and budget. Start every mission with these default models, without asking. An explicit model choice from the user for an assignment overrides the table.
+
+| Role | Claude Code | Codex |
+|---|---|---|
+| Coordinator, hard engineering, consequential implementation | Opus 5.5 (`claude-opus-5-5`), high effort | Sol (`gpt-6.2-sol`), only when the user asks for a second provider |
+| Discrete coding and mechanical work: small, well-specified edits, test runs, log and evidence collection, scoring scripts | Sonnet 5.5 at high effort (Agent tool `model: sonnet`, effort `high`; CLI `--model claude-sonnet-5-5 --effort high`) | Terra (`gpt-6.1-terra`) at high reasoning (`-c model_reasoning_effort=high`) |
+| Independent checks: validation, adversarial review, judge, important judgment calls | A fresh Opus 5.5 session at xhigh, separate from the one that did the work | Sol (`gpt-6.2-sol`) at xhigh, sparingly, as a second provider |
+
+1. Opus and Sol do not do smaller code work. Hand it to the Sonnet or Terra tier.
+2. Use Fable or Astra only when the user asks for one interactively. Never pick them for a role.
+3. Record the model and effort of each assignment in the ledger.
+
+In OpenCode follow [MODEL_ROUTING.md](MODEL_ROUTING.md) for dispatch. Inspect actual outputs, errors and reported models. If delegation is unavailable, say so and proceed directly where possible.
 
 One coordinator owns the ledger and dispatch. Save each [brief](BRIEF.md) under a stable assignment ID before dispatch. Pass that ID to the worker and record the returned session ID. Reconcile missing IDs against live work before relaunching. Workers never launch Mission loops. Isolate concurrent writes, ports and databases. Parallel readers can share a pinned revision. Serialize integration through one merger. Verify each isolated candidate before advancing the integration branch to that exact commit or releasing dependents. Leave failed candidates separate.
 
