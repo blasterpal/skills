@@ -26,9 +26,10 @@ Shell state does not carry between your commands, so pass the file path and your
    - **Deliverable:** what the final Outcome must contain.
    - **After agreement:** optional. What the agents may do with the decision and which seat does it, for example "seat 1 writes the ADR to docs/adr/". Without this line, agents only report the Outcome.
    - **Out of scope:** anything the user ruled out.
+   - **Blind opening:** optional. Use it for rulings that need independent first positions, so no seat is anchored by another's. See below.
 3. Show the prompt, a short title, and the number of participants (default 2). Create nothing until the user approves.
 4. Write the approved prompt to a temporary file and run:
-   `hashout init --title "<title>" --topic-file <file> --participants <N> [--rule majority]`
+   `hashout init --title "<title>" --topic-file <file> --participants <N> [--rule majority] [--blind]`
 5. Join as seat 1 (below), then give the user the printed `join:` line to paste into each other harness.
 
 ## Join: `/hashout join <file>`
@@ -48,6 +49,19 @@ prints your seat. Then loop.
 2. Post your round with `hashout post <file> --seat <N>` and the body on stdin
    (a heredoc) or `--body-file`. The script adds the heading and end marker.
 3. Repeat.
+
+## Blind opening (`--blind`)
+
+Every seat first writes its opening position at the same time, without seeing the
+others. `wait` returns exit `0` to every seat for the opening, and `post` stores it
+in a sidecar `<file>.openings/` that the script owns. When all seats have posted,
+or `--turn-minutes` after the last join passes, the script appends the openings to
+the file in seat order under `## Openings`. A seat with no opening is marked as for
+a skipped turn. Normal turns then start at round 1, seat 1.
+
+Do not read other seats' sidecar files; the script enforces turns, but only you
+enforce this. Open with your position and claims (`C<your seat>.<n>`). Without
+`--blind`, nothing changes.
 
 ## Round body
 

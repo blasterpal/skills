@@ -55,5 +55,69 @@ grep -q '^\[CLOSED agreed by 2 ' "$f" && pass "closed marker written" || fail "c
 expect "wait reports closed" 1 h wait "$f" --seat 1 --timeout 0
 expect "status works on a closed file" 0 h status "$f"
 
+# --- blind opening: two seats, sealed until both are posted ---
+post() { f=$1; seat=$2; shift 2; printf '%s\n' "$*" | h post "$f" --seat "$seat"; }
+backdate() { sed "$2" "$1" > "$1.tmp" && mv "$1.tmp" "$1"; }  # backdate FILE SED-SCRIPT
+
+bf=$(h init --title "Blind two seats" --topic "Question: which?" --participants 2 --rounds 2 --turn-minutes 10 \
+  --blind --root "$tmp/blind" | sed -n 's/^file=//p')
+grep -q '^blind: yes$' "$bf" && pass "blind header written" || fail "blind header written"
+h join "$bf" --harness claude-code >/dev/null
+h join "$bf" --harness codex >/dev/null
+expect "blind: seat 1 is called for its opening" 0 h wait "$bf" --seat 1 --timeout 0
+expect "blind: seat 2 is called for its opening too" 0 h wait "$bf" --seat 2 --timeout 0
+post "$bf" 1 "OPENING-ONE" >/dev/null
+grep -q 'OPENING-ONE' "$bf" && fail "blind: opening one stays out of the shared file" || pass "blind: opening one stays out of the shared file"
+expect "blind: seat 1 waits for seat 2's opening" 3 h wait "$bf" --seat 1 --timeout 0
+expect "blind: seat 1 cannot post a second opening" 64 sh -c "echo again | '$run_sh' '$here/skills/hashout/scripts/hashout' post '$bf' --seat 1"
+expect "blind: skip is refused during openings" 64 h skip "$bf" --seat 1
+expect "blind: seat 2 is still called" 0 h wait "$bf" --seat 2 --timeout 0
+post "$bf" 2 "OPENING-TWO" >/dev/null
+one=$(grep -n 'OPENING-ONE' "$bf" | head -n 1 | cut -d: -f1); two=$(grep -n 'OPENING-TWO' "$bf" | head -n 1 | cut -d: -f1)
+{ [ -n "$one" ] && [ -n "$two" ] && [ "$one" -lt "$two" ]; } && pass "blind: both openings revealed in seat order" || fail "blind: both openings revealed in seat order ($one, $two)"
+grep -q '^\[END OPENINGS ' "$bf" && pass "blind: reveal marker written" || fail "blind: reveal marker written"
+[ ! -e "$bf.openings" ] && pass "blind: sidecar removed after reveal" || fail "blind: sidecar removed after reveal"
+expect "blind: seat 1 opens round 1" 0 h wait "$bf" --seat 1 --timeout 0
+expect "blind: seat 2 waits for seat 1" 3 h wait "$bf" --seat 2 --timeout 0
+expect "blind: seat 2 cannot post out of turn" 64 sh -c "echo hi | '$run_sh' '$here/skills/hashout/scripts/hashout' post '$bf' --seat 2"
+post "$bf" 1 "Round one from seat 1." >/dev/null
+post "$bf" 2 "Round one from seat 2." >/dev/null
+grep -q '^### Round 1 seat 1 ' "$bf" && grep -q '^### Round 1 seat 2 ' "$bf" && pass "blind: normal turns start at round 1" || fail "blind: normal turns start at round 1"
+expect "blind: round 2 starts at seat 1" 0 h wait "$bf" --seat 1 --timeout 0
+printf '### Opening seat 2 (x)\n' | h post "$bf" --seat 1 >/dev/null 2>&1 && fail "blind: forged opening heading refused" || pass "blind: forged opening heading refused"
+
+# --- blind opening: seat 2 misses the opening deadline (found by wait) ---
+mf=$(h init --title "Blind missed" --topic "Question: which?" --participants 2 --turn-minutes 1 --blind --root "$tmp/missed" | sed -n 's/^file=//p')
+h join "$mf" --harness claude-code >/dev/null
+h join "$mf" --harness codex >/dev/null
+post "$mf" 1 "OPENING-A" >/dev/null
+backdate "$mf" '/^\[JOIN/s/@[0-9]*\]$/@1000]/'
+expect "blind missed: wait reveals and gives seat 1 round 1" 0 h wait "$mf" --seat 1 --timeout 0
+grep -q 'OPENING-A' "$mf" && grep -q '^\[SKIP 0 2 by 1 ' "$mf" && grep -q '^\[END OPENINGS ' "$mf" && pass "blind missed: opening shown, seat 2 marked skipped" || fail "blind missed: opening shown, seat 2 marked skipped"
+expect "blind missed: late opening from seat 2 is refused" 64 sh -c "echo late | '$run_sh' '$here/skills/hashout/scripts/hashout' post '$mf' --seat 2"
+post "$mf" 1 "Round one." >/dev/null
+backdate "$mf" '/^\[[A-Z]/s/@[0-9]*\]$/@1000]/'
+h skip "$mf" --seat 1 >/dev/null
+expect "blind missed: skipped opening counts as a missed turn (absent after one more)" 5 h wait "$mf" --seat 2 --timeout 0
+
+# --- blind opening: deadline found by a late post ---
+lf=$(h init --title "Blind late post" --topic "Question: which?" --participants 2 --turn-minutes 1 --blind --root "$tmp/late" | sed -n 's/^file=//p')
+h join "$lf" --harness claude-code >/dev/null
+h join "$lf" --harness codex >/dev/null
+post "$lf" 1 "OPENING-X" >/dev/null
+backdate "$lf" '/^\[JOIN/s/@[0-9]*\]$/@1000]/'
+expect "blind late post: refused after the deadline" 64 sh -c "echo late | '$run_sh' '$here/skills/hashout/scripts/hashout' post '$lf' --seat 2"
+grep -q 'OPENING-X' "$lf" && grep -q '^\[SKIP 0 2 by 2 ' "$lf" && pass "blind late post: openings revealed, seat 2 marked skipped" || fail "blind late post: openings revealed, seat 2 marked skipped"
+
+# --- without --blind nothing changes ---
+nf=$(h init --title "Plain two seats" --topic "Question: which?" --participants 2 --turn-minutes 10 --root "$tmp/plain" | sed -n 's/^file=//p')
+h join "$nf" --harness claude-code >/dev/null
+h join "$nf" --harness codex >/dev/null
+grep -q '^blind:' "$nf" && fail "plain: no blind header" || pass "plain: no blind header"
+expect "plain: seat 2 waits for seat 1" 3 h wait "$nf" --seat 2 --timeout 0
+post "$nf" 1 "Plain round one." >/dev/null
+grep -q '^### Round 1 seat 1 ' "$nf" && ! grep -q '^## Openings' "$nf" && [ ! -e "$nf.openings" ] && pass "plain: round 1 posted straight to the file" || fail "plain: round 1 posted straight to the file"
+expect "plain: seat 2 has the turn" 0 h wait "$nf" --seat 2 --timeout 0
+
 echo
 [ "$fails" -eq 0 ] && echo "all passed ($run_sh)" || { echo "$fails failed ($run_sh)"; exit 1; }

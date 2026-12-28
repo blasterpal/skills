@@ -7,13 +7,16 @@ usage() {
   cat <<'EOF'
 usage:
   hashout init --title T (--topic TEXT | --topic-file F) [--participants N] [--rounds R]
-               [--minutes M] [--turn-minutes M] [--rule unanimous|majority] [--root DIR]
+               [--minutes M] [--turn-minutes M] [--rule unanimous|majority] [--blind] [--root DIR]
   hashout join FILE --harness H [--model M]
   hashout wait FILE --seat N [--timeout SEC] [--interval SEC]
   hashout post FILE --seat N [--body-file F]    (reads the body from stdin otherwise)
   hashout skip FILE --seat N
   hashout status FILE
   hashout close FILE agreed|deadlocked --seat N
+
+--blind: every seat first posts a sealed opening that stays out of the shared file until all
+are posted or --turn-minutes after the last join passes; then round 1 starts at seat 1.
 
 wait exit codes: 0 your turn, 1 closed, 2 deadline or round limit reached,
 3 timed out (run wait again), 4 the seat whose turn it is went silent (you may skip),
@@ -48,11 +51,15 @@ load() {
   N=$(meta participants); ROUNDS=$(meta rounds); TURN_MIN=$(meta turn-minutes)
   DEADLINE=$(meta deadline | cut -d' ' -f1); RULE=$(meta rule)
   if grep -q '^\[CLOSED ' "$F"; then CLOSED=1; else CLOSED=0; fi
+  BLIND=0; [ "$(meta blind)" = yes ] && BLIND=1
+  OPENED=0; grep -q '^\[END OPENINGS ' "$F" && OPENED=1
+  SIDE="$F.openings"
   is_int "$N" && is_int "$ROUNDS" && is_int "$DEADLINE" && is_int "$TURN_MIN" || die "not a hashout file: $F"
   eval "$(awk -v N="$N" '
     function stamp(   m) { if (match($0, /@[0-9]+/)) return substr($0, RSTART + 1, RLENGTH - 1); return 0 }
     /^\[JOIN [0-9]+ / { joined++; t = stamp(); if (t > lt) lt = t; next }
     /^\[END ROUND [0-9]+ [0-9]+ / { turns++; lr = $3; ls = $4; miss[ls] = 0; t = stamp(); if (t > lt) lt = t; next }
+    /^\[END OPENINGS / { turns = 0; t = stamp(); if (t > lt) lt = t; next }
     /^\[SKIP [0-9]+ [0-9]+ / { turns++; lr = $2; ls = $3; miss[ls]++; t = stamp(); if (t > lt) lt = t; next }
     /^### Round [0-9]+ seat [0-9]+/ { author = $5; next }
     /^#### Outcome/ { outcomes++; split("", acc); next }
@@ -75,13 +82,48 @@ load() {
 
 harness_of() { sed -n "s/^\[JOIN $1 | harness: \([^|]*\) |.*/\1/p" "$F" | head -n 1 | sed 's/ *$//'; }
 is_absent() { case " $ABSENT " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# Sealed openings (--blind): sidecar files in "$F.openings" hold each seat's opening until reveal.
+opening_open() { [ "$BLIND" = 1 ] && [ "$OPENED" = 0 ]; }
+opening_late() { [ "$(now)" -ge $((LAST_T + TURN_MIN * 60)) ]; }
+missing_openings() {
+  s=1; m=
+  while [ "$s" -le "$N" ]; do [ -f "$SIDE/seat-$s" ] || m="$m $s"; s=$((s + 1)); done
+  printf '%s' "$m"
+}
+# Append every opening to the shared file in seat order; a seat with none gets a skip marker. Needs the lock.
+reveal() {
+  t=$(now)
+  {
+    printf '\n## Openings\n\nSealed first positions, revealed together. No seat saw another before posting its own.\n'
+    s=1
+    while [ "$s" -le "$N" ]; do
+      if [ -f "$SIDE/seat-$s" ]; then
+        printf '\n### Opening seat %s (%s)\n\n' "$s" "$(harness_of "$s")"
+        cat "$SIDE/seat-$s"
+      else
+        printf '\n[SKIP 0 %s by %s @%s]\n' "$s" "$SEAT" "$t"
+      fi
+      s=$((s + 1))
+    done
+    printf '\n[END OPENINGS @%s]\n' "$t"
+  } >> "$F"
+  rm -rf "$SIDE"
+}
+# Reveal when every opening is in or the opening deadline has passed. Returns 0 if the openings are now in the file.
+reveal_if_ready() {
+  [ -z "$(missing_openings)" ] || opening_late || return 1
+  lock "$F"; load
+  opening_open && reveal
+  unlock; load
+  return 0
+}
 need_seat() {
   is_int "$SEAT" || die "--seat N is required"
   [ "$SEAT" -ge 1 ] && [ "$SEAT" -le "$JOINED" ] || die "seat $SEAT has not joined"
 }
 
 cmd_init() {
-  title= topic= topic_file= n=2 rounds=10 minutes=60 turn=10 rule=unanimous root=/tmp/hashout
+  title= topic= topic_file= n=2 rounds=10 minutes=60 turn=10 rule=unanimous root=/tmp/hashout blind=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --title) title=$2; shift 2 ;;
@@ -92,6 +134,7 @@ cmd_init() {
       --minutes) minutes=$2; shift 2 ;;
       --turn-minutes) turn=$2; shift 2 ;;
       --rule) rule=$2; shift 2 ;;
+      --blind) blind=1; shift ;;
       --root) root=$2; shift 2 ;;
       *) die "unknown init option: $1" ;;
     esac
@@ -117,6 +160,7 @@ cmd_init() {
     echo "deadline: $deadline ($(utc "$deadline"))"
     echo "turn-minutes: $turn"
     echo "rule: $rule"
+    [ "$blind" = 1 ] && echo "blind: yes"
     echo
     echo "Append only through the hashout script. Read the hashout skill before taking part."
     echo
@@ -150,7 +194,9 @@ cmd_join() {
   unlock
   echo "seat=$seat"
   echo "label=$seat ($harness)"
-  [ "$seat" -eq "$N" ] && echo "all seats joined; seat 1 opens round 1" || echo "waiting for $((N - seat)) more to join"
+  if [ "$seat" -eq "$N" ]; then
+    if [ "$BLIND" = 1 ]; then echo "all seats joined; every seat posts a sealed opening now"; else echo "all seats joined; seat 1 opens round 1"; fi
+  else echo "waiting for $((N - seat)) more to join"; fi
 }
 
 cmd_wait() {
@@ -173,17 +219,25 @@ cmd_wait() {
     t=$(now)
     if [ "$t" -ge "$DEADLINE" ]; then echo "deadline passed: propose an Outcome in a round or run close"; exit 2; fi
     if [ "$JOINED" -eq "$N" ]; then
-      if [ "$NEXT_ROUND" -gt "$ROUNDS" ]; then echo "round limit reached: run close"; exit 2; fi
-      if [ "$NEXT_SEAT" -eq "$SEAT" ]; then
+      if opening_open; then
+        reveal_if_ready && continue
+        if [ -f "$SIDE/seat-$SEAT" ]; then
+          waiting="sealed openings from seats$(missing_openings)"
+        else
+          echo "your turn: sealed opening, seat $SEAT. Write your position without reading other seats' opening files, then: hashout post $F --seat $SEAT"
+          exit 0
+        fi
+      elif [ "$NEXT_ROUND" -gt "$ROUNDS" ]; then echo "round limit reached: run close"; exit 2
+      elif [ "$NEXT_SEAT" -eq "$SEAT" ]; then
         echo "your turn: round $NEXT_ROUND, seat $SEAT. Read the file, then: hashout post $F --seat $SEAT"
         [ "$OPEN" -gt 0 ] && echo "open claims:$OPEN_IDS (change one by restating its ID with a new status)"
         exit 0
-      fi
-      if [ $((t - LAST_T)) -ge $((TURN_MIN * 60)) ]; then
+      elif [ $((t - LAST_T)) -ge $((TURN_MIN * 60)) ]; then
         echo "seat $NEXT_SEAT has been silent $(( (t - LAST_T) / 60 )) min: you may run hashout skip $F --seat $SEAT"
         exit 4
+      else
+        waiting="seat $NEXT_SEAT (round $NEXT_ROUND)"
       fi
-      waiting="seat $NEXT_SEAT (round $NEXT_ROUND)"
     else
       waiting="$((N - JOINED)) more to join"
     fi
@@ -204,14 +258,28 @@ cmd_post() {
   tmp=$(mktemp "${TMPDIR:-/tmp}/hashout.XXXXXX") || die "mktemp failed"
   if [ -n "$body_file" ]; then cat "$body_file" > "$tmp" || die "cannot read $body_file"; else cat > "$tmp"; fi
   [ -s "$tmp" ] || { rm -f "$tmp"; die "empty body"; }
-  if grep -Eq '^(\[(JOIN|END ROUND|SKIP|CLOSED) |### Round |## )' "$tmp"; then
-    rm -f "$tmp"; die "body may not contain marker lines ([JOIN, [END ROUND, [SKIP, [CLOSED) or ## / ### Round headings"
+  if grep -Eq '^(\[(JOIN|END ROUND|END OPENINGS|SKIP|CLOSED) |### Round |### Opening |## )' "$tmp"; then
+    rm -f "$tmp"; die "body may not contain marker lines ([JOIN, [END ROUND, [END OPENINGS, [SKIP, [CLOSED) or ## / ### Round / ### Opening headings"
   fi
   lock "$F"; load
   [ "$CLOSED" = 0 ] || { rm -f "$tmp"; die "debate is closed"; }
   need_seat
   [ "$JOINED" -eq "$N" ] || { rm -f "$tmp"; die "waiting for $((N - JOINED)) more to join"; }
   [ "$(now)" -lt "$DEADLINE" ] || { rm -f "$tmp"; die "deadline passed: run close"; }
+  if opening_open; then
+    if opening_late; then reveal; rm -f "$tmp"; die "opening deadline passed; the openings are now in the file. Run wait"; fi
+    [ ! -f "$SIDE/seat-$SEAT" ] || { rm -f "$tmp"; die "seat $SEAT already posted its opening"; }
+    mkdir -p "$SIDE" && cat "$tmp" > "$SIDE/seat-$SEAT"; rm -f "$tmp"
+    missing=$(missing_openings)
+    if [ -z "$missing" ]; then
+      reveal; unlock
+      echo "posted opening for seat $SEAT; all openings revealed; round 1 starts at seat 1: hashout wait $F --seat $SEAT"
+    else
+      unlock
+      echo "sealed opening for seat $SEAT; still waiting for seats$missing: hashout wait $F --seat $SEAT"
+    fi
+    return 0
+  fi
   [ "$NEXT_ROUND" -le "$ROUNDS" ] || { rm -f "$tmp"; die "round limit reached: run close"; }
   [ "$NEXT_SEAT" -eq "$SEAT" ] || { rm -f "$tmp"; die "not your turn: seat $NEXT_SEAT is next"; }
   {
@@ -233,6 +301,7 @@ cmd_skip() {
   [ "$CLOSED" = 0 ] || die "debate is closed"
   need_seat
   [ "$JOINED" -eq "$N" ] || die "not all seats have joined"
+  ! opening_open || die "sealed openings are in progress; they are revealed when all are posted or the opening deadline passes"
   [ "$NEXT_SEAT" -ne "$SEAT" ] || die "it is your turn; post instead"
   t=$(now)
   [ $((t - LAST_T)) -ge $((TURN_MIN * 60)) ] || die "seat $NEXT_SEAT is not past the $TURN_MIN-minute turn limit"
@@ -247,7 +316,11 @@ cmd_status() {
   echo "file=$F"
   echo "seats: $JOINED of $N joined; absent:${ABSENT:- none}"
   grep '^\[JOIN ' "$F" | sed 's/ | @[0-9]*\]$/]/'
-  echo "next: round $NEXT_ROUND seat $NEXT_SEAT (limit $ROUNDS rounds)"
+  if [ "$JOINED" -eq "$N" ] && opening_open; then
+    echo "next: sealed openings; still missing seats$(missing_openings); revealed by $(utc $((LAST_T + TURN_MIN * 60)))"
+  else
+    echo "next: round $NEXT_ROUND seat $NEXT_SEAT (limit $ROUNDS rounds)"
+  fi
   echo "open claims: $OPEN${OPEN_IDS:+ ($OPEN_IDS )}; outcome proposals: $OUTCOMES; accepts of latest: $ACCEPTS of $PRESENT present ($RULE)"
   echo "minutes left: $(( (DEADLINE - $(now)) / 60 ))"
 }
